@@ -1,0 +1,412 @@
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Barlow:wght@300;400;500;600&amp;display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/padron.js"></script>
+  <script src="js/recorrido.js"></script>
+  <script src="js/app.js"></script>
+
+
+
+
+  <!-- NAV -->
+  <nav class="topnav">
+    <div class="nav-brand">
+      <span>PJ CABA</span>
+    </div>
+    <div class="nav-tabs" id="navTabs">
+      <button class="nav-tab active" onclick="showPage('inicio')">🏠 Inicio</button>
+      <button class="nav-tab" onclick="showPage('padron')">👥 Padrón</button>
+      <button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>
+      <button class="nav-tab" onclick="showPage('exportar')">📥 Exportar</button>
+      <button class="nav-tab" onclick="logout()">🚪 Salir</button>
+    </div>
+    <button class="nav-mobile-toggle" onclick="toggleMobileNav()">☰</button>
+  </nav>
+
+  <!-- BOTTOM NAV (solo visible en móvil) -->
+  <div class="bottomnav" id="bottomNav">
+    <button class="bottomnav-btn active" id="bnInicio" onclick="showPage('inicio');updateBottomNav('inicio')">
+      <span class="icon">🏠</span>Inicio
+    </button>
+    <button class="bottomnav-btn" id="bnPadron" onclick="showPage('padron');updateBottomNav('padron')">
+      <span class="icon">👥</span>Padrón
+    </button>
+    <button class="bottomnav-btn" id="bnRecorrido" onclick="showPage('recorrido');updateBottomNav('recorrido')">
+      <span class="icon">🗺️</span>Recorrido
+    </button>
+    <button class="bottomnav-btn" id="bnExportar" onclick="showPage('exportar');updateBottomNav('exportar')">
+      <span class="icon">📥</span>Exportar
+    </button>    
+  </div>
+
+  <!-- ===================== PAGE: INICIO ===================== -->
+  <div class="app-page active" id="page-inicio">
+
+    <!-- ACCESO RÁPIDO -->
+
+
+    <!-- HERO CON STATS -->
+    <div class="hero">
+      <div class="hero-title">Sistema de Relevamiento Territorial</div>
+      <div class="hero-sub">Partido Justicialista · Comuna 5</div>
+      <div class="stats-grid" id="heroStats"></div>
+    </div>
+
+    <!-- GRÁFICO 1: Torta contactados vs no contactados -->
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">🎯 Contactos sobre Total de Afiliados</div>
+        <div class="chart-container">
+          <canvas id="chartContactosTorta"></canvas>
+        </div>
+      </div>
+
+      <!-- GRÁFICO 3: Torta tipo de contacto -->
+      <div class="chart-card">
+        <div class="chart-title">📞 Distribución por Tipo de Contacto</div>
+        <div class="chart-container">
+          <canvas id="chartTipoContactoTorta"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- GRÁFICO 2: Barras por organización -->
+    <div class="chart-card-full">
+      <div class="chart-title">🏢 Afiliados por Organización</div>
+      <div class="chart-container">
+        <canvas id="chartOrgBarras"></canvas>
+      </div>
+    </div>
+
+    <!-- GRÁFICO 4: Barras cobertura por circuito -->
+    <div class="chart-card-full">
+      <div class="chart-title">📍 Porcentaje de Cobertura por Circuito Electoral</div>
+      <div class="chart-container-tall">
+        <canvas id="chartCircuitoCobertura"></canvas>
+      </div>
+    </div>
+
+    <!-- Cards originales mantenidas para compatibilidad (ocultas, usadas por otras funciones) -->
+    <div style="display:none">
+      <div id="contactTypeStats"></div>
+      <div id="orgStats"></div>
+      <div id="carnetStats"></div>
+      <div id="circuitoCoverage"></div>
+    </div>
+  </div>
+
+
+
+  <!-- ===================== PAGE: PADRON ===================== -->
+  <div class="app-page" id="page-padron">
+    <div class="card">
+      <div
+        style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+        <div class="card-title" style="margin:0">👥 Padrón de Afiliados</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          </div>
+      </div>
+      <div class="filters-bar" id="padronFilters">
+        <input class="filter-input" id="searchInput" placeholder="🔍 Apellido, nombre o DNI..."
+          oninput="filterPadron()">
+        <select class="filter-select" id="filtOrganizacion" onchange="filterPadron()">
+          <option value="">Todas las organizaciones</option>
+        </select>
+        <select class="filter-select" id="filtBarrio" onchange="filterPadron()">
+          <option value="">Todos los barrios</option>
+        </select>
+        <select class="filter-select" id="filtCircuito" onchange="filterPadron()">
+          <option value="">Todos los circuitos</option>
+        </select>
+        <select class="filter-select" id="filtContacto" onchange="filterPadron()">
+          <option value="">Todos los contactos</option>
+          <option value="sin_contacto">Sin contacto</option>
+          <option value="NO RESPONDIÓ PERO DEJAMOS LA CARTA">No respondió</option>
+          <option value="PUDIMOS CONTACTAR (MALA RECEPCIÓN)">Mala recepción</option>
+          <option value="PUDIMOS CONTACTAR (BUENA RECEPCIÓN)">Buena recepción</option>
+          <option value="NO VIVE MÁS ACÁ">No vive más acá</option>
+          <option value="ENTREGAMOS CARNET">Entregamos carnet</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" onclick="clearFilters()">✕ Limpiar</button>
+      </div>
+      <div id="padronInfo" style="font-size:0.82rem; color:var(--gray-400); margin-bottom:10px;"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Apellido y Nombre</th>
+              <th>DNI</th>
+              <th>Domicilio</th>
+              <th>Barrio</th>
+              <th>Circuito</th>
+              <th>Último contacto</th>
+              <th>Org.</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="padronBody"></tbody>
+        </table>
+      </div>
+      <div class="pagination" id="padronPagination"></div>
+    </div>
+  </div>
+
+
+  <!-- ===================== PAGE: EXPORTAR ===================== -->
+  <div class="app-page" id="page-exportar">
+    <div class="card">
+      <div class="card-title">📥 Exportar y Reportes</div>
+      <div class="two-col">
+        <div style="background:var(--celeste-xpale); border-radius:var(--radius-sm); padding:24px; text-align:center;">
+          <div style="font-size:2.5rem; margin-bottom:12px;">📊</div>
+          <div
+            style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:1.1rem; color:var(--celeste-dark); margin-bottom:8px;">
+            Padrón Completo con Seguimientos</div>
+          <div style="font-size:0.85rem; color:var(--gray-600); margin-bottom:16px;">Exporta el padrón actualizado con
+            todos los registros de seguimiento en formato Excel.</div>
+          <button class="btn btn-success" onclick="exportarPadronXLSX()">⬇️ Descargar XLSX</button>
+        </div>
+        <div style="background:#FFF7ED; border-radius:var(--radius-sm); padding:24px; text-align:center;">
+          <div style="font-size:2.5rem; margin-bottom:12px;">📄</div>
+          <div
+            style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:1.1rem; color:#C2410C; margin-bottom:8px;">
+            Reporte de Estadísticas PDF</div>
+          <div style="font-size:0.85rem; color:var(--gray-600); margin-bottom:16px;">Genera un reporte con estadísticas
+            de cobertura territorial y seguimiento.</div>
+          <button class="btn btn-danger" onclick="exportarEstadisticasPDF()">⬇️ Descargar PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+ <!-- ===================== PAGE: RECORRIDO ===================== -->
+<div class="app-page" id="page-recorrido">
+    <div class="card">
+      <div class="card-title">🗺️ Armá tu recorrido por calle</div>
+      <p style="font-size:0.88rem;color:var(--gray-600);margin-bottom:16px;">
+        Buscá una calle para ver los afiliados que aún no fueron contactados.
+      </p>
+
+      <!-- Buscador de calle -->
+      <div style="position:relative;margin-bottom:16px;">
+        <input id="recorridoInput" class="filter-input"
+          placeholder="🔍 Escribí el nombre de la calle..."
+          oninput="buscarCalleRecorrido()"
+          autocomplete="off"
+          style="width:100%;font-size:0.95rem;padding:10px 14px;box-sizing:border-box;">
+        
+        <div id="recorridoDropdown" style="
+          display:none;position:absolute;top:100%;left:0;right:0;
+          background:white;border:1px solid var(--gray-200);border-radius:var(--radius-sm);
+          box-shadow:0 4px 12px rgba(0,0,0,0.1);z-index:100;max-height:220px;overflow-y:auto;">
+        </div>
+      </div> 
+
+      <Barra de filtros para Recorrido -->
+      <div class="filters-bar" style="display: flex; gap: 8px; margin-bottom: 16px;">
+        <!-- Selector de Circuito -->
+        <select class="filter-select" id="filtCircuitoRecorrido" onchange="actualizarFiltrosRecorrido()" style="flex: 1;">
+          <option value="">Todos los circuitos</option>
+        </select>
+        
+        <!-- Selector de Aceras (Pares/Impares) -->
+        <select class="filter-select" id="filterAceraRecorrido" onchange="actualizarFiltrosRecorrido()" style="flex: 1;">
+          <option value="todos">Todas las alturas</option>
+          <option value="pares">Solo Pares</option>
+          <option value="impares">Solo Impares</option>
+        </select>
+      </div>
+
+    </div> 
+  </div> 
+
+     <!-- Controles de orden (ocultos hasta elegir calle) -->
+        <div id="recorridoControles" style="display:none;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+        <span id="recorridoTitulo" style="font-weight:600;color:var(--celeste-dark);font-size:0.95rem;flex:1;"></span>
+        <button class="btn btn-secondary" style="padding:6px 14px;font-size:0.82rem;display:flex;align-items:center;gap:4px;" onclick="toggleOrdenRecorrido()">
+          Numeración <span id="recorridoOrdenIcon">↑</span>
+        </button>
+      </div>
+
+      <!-- Contador -->
+      <div id="recorridoContador" style="font-size:0.82rem;color:var(--gray-500);margin-bottom:12px;"></div>
+
+      <!-- Lista de afiliados -->
+      <div id="recorridoLista"></div>
+    </div>
+  </div>
+
+  <!-- MODAL DETALLE AFILIADO -->
+  <div class="modal-overlay" id="modalOverlay" onclick="closeModalIfOutside(event)">
+    <div class="modal" id="modalAfiliado">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="modalNombre">Nombre del Afiliado</div>
+        </div>
+        <button class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-section">
+          <div class="modal-section-title">📋 Datos del Padrón</div>
+          <div class="form-row">
+            <div><span class="form-label">DNI</span><br><span id="mDNI"></span></div>
+            <div><span class="form-label">Fecha de Nacimiento</span><br><span id="mNacimiento">—</span></div>
+          </div>
+          <div style="margin-top:8px;"><span class="form-label">Domicilio</span><br><span id="mDomicilio"></span></div>
+          <div class="form-row" style="margin-top:8px;">
+            <div><span class="form-label">Barrio</span><br><span id="mBarrio"></span></div>
+            <div><span class="form-label">Circuito</span><br><span id="mCircuito"></span></div>
+          </div>
+          <div class="form-row" style="margin-top:8px;">
+            <div><span class="form-label">Teléfono</span><br><span id="mTelefono">—</span></div>
+            <div><span class="form-label">Correo Electrónico</span><br><span id="mMail">—</span></div>
+          </div>
+          <div style="margin-top:8px;"><span class="form-label">Organización</span><br><span id="mOrgPadron">—</span></div>
+        </div>
+        <div class="modal-section">
+          <div class="modal-section-title">📝 Último Contacto</div>
+          <div id="modalHistorial"></div>
+        </div>
+        <div class="modal-section">
+          <div class="modal-section-title">➕ Nuevo Contacto</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Compañero/a que carga *</label>
+              <input class="form-control" id="mOperador" placeholder="Tu nombre">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tipo de contacto *</label>
+              <select class="form-control" id="mTipoContacto">
+                <option value="">— Seleccionar —</option>
+                <option>NO RESPONDIÓ PERO DEJAMOS LA CARTA</option>
+                <option>PUDIMOS CONTACTAR (MALA RECEPCIÓN)</option>
+                <option>PUDIMOS CONTACTAR (BUENA RECEPCIÓN)</option>
+                <option>NO VIVE MÁS ACÁ</option>
+                <option>ENTREGAMOS CARNET</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Organización</label>
+              <select class="form-control" id="mOrganizacion">
+                <option value="">— No indica —</option>
+                <option>La Cámpora</option>
+                <option>La Cámpora - Adherente</option>
+                <option>Kirchnerismo no Organizado</option>
+                <option>Aliados</option>
+                <option>PxC</option>
+                <option>NEP</option>
+                <option>Otros</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">¿Quiere carnet?</label>
+              <select class="form-control" id="mCarnet">
+                <option value="">— No consulta —</option>
+                <option value="SI">SÍ</option>
+                <option value="NO">NO</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label class="form-label">Teléfono</label>
+            <input class="form-control" id="mTelefonoNew" placeholder="Ej: 11 1234-5678" type="tel">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Observaciones</label>
+            <textarea class="form-control" id="mObservaciones" rows="2" placeholder="Notas..."></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal()">Cerrar</button>
+        <button class="btn btn-primary" onclick="guardarSeguimientoModal()">💾 Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL IMPORTAR EXCEL -->
+  <div class="modal-overlay" id="importModalOverlay" onclick="if(event.target===this)closeImportModal()"
+    style="display:none; align-items:center; justify-content:center; padding:16px;">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">📥 Importar Padrón desde Excel</div>
+          <div style="font-size:0.82rem;opacity:0.85;">Cargá un .xlsx con el mismo formato del padrón oficial</div>
+        </div>
+        <button class="modal-close" onclick="closeImportModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-info" style="margin-bottom:16px;">
+          <strong>Formato esperado:</strong> Las columnas deben ser: COMUNA, BARRIO, CIRCUITO ELECTORAL, APELLIDO, NOMBRE, GÉNERO, DNI, FECHA DE NACIMIENTO,	FECHA AFILIACIÓN, PROFESIÓN, DOMICILIO, PISO y DPTO, CP, QUIÉN CARGÓ, FECHA DE CARGA, TIPO DE CONTACTO, ORGANIZACIÓN, QUIERE CARNET, TELÉFONO y OBSERVACIONES
+        </div>
+        <div
+          style="border: 2px dashed var(--celeste); border-radius: var(--radius-sm); padding: 32px; text-align: center; margin-bottom: 16px; cursor:pointer;"
+          onclick="document.getElementById('xlsxFileInput').click()">
+          <div style="font-size: 2.5rem; margin-bottom: 8px;">📊</div>
+          <div style="font-weight:600; color:var(--celeste-dark); margin-bottom:4px;">Hacé clic o arrastrá tu archivo
+            Excel</div>
+          <div style="font-size:0.82rem; color:var(--gray-400);">.xlsx — Padrón PJ formato oficial</div>
+          <input type="file" id="xlsxFileInput" accept=".xlsx,.xls" style="display:none;"
+            onchange="handleXLSXImport(event)">
+        </div>
+        <div id="importProgress" style="display:none;">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+            <div
+              style="width:20px;height:20px;border:3px solid var(--celeste);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;">
+            </div>
+            <span id="importProgressText" style="font-size:0.85rem; color:var(--celeste-dark);">Procesando...</span>
+          </div>
+          <div class="progress-bar" style="height:6px;">
+            <div class="progress-fill" id="importProgressBar" style="width:0%;transition:width 0.3s;"></div>
+          </div>
+        </div>
+        <div id="importResult" style="margin-top:12px;"></div>
+        <div id="importOptions" style="display:none; margin-top:16px;">
+          <div style="font-weight:600; font-size:0.88rem; color:var(--gray-700); margin-bottom:8px;">¿Qué hacer con los
+            datos existentes?</div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <label
+              style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; padding:10px; border:1.5px solid var(--gray-200); border-radius:var(--radius-sm); transition:border-color 0.2s;"
+              id="optReemplazar">
+              <input type="radio" name="importMode" value="replace" style="margin-top:2px;" checked>
+              <div>
+                <div style="font-weight:600; font-size:0.85rem;">Reemplazar padrón completo</div>
+                <div style="font-size:0.78rem; color:var(--gray-400);">Borra los datos actuales y carga el nuevo archivo
+                </div>
+              </div>
+            </label>
+            <label
+              style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; padding:10px; border:1.5px solid var(--gray-200); border-radius:var(--radius-sm); transition:border-color 0.2s;"
+              id="optAgregar">
+              <input type="radio" name="importMode" value="merge">
+              <div>
+                <div style="font-weight:600; font-size:0.85rem;">Agregar al padrón existente</div>
+                <div style="font-size:0.78rem; color:var(--gray-400);">Suma los nuevos registros, omite DNIs duplicados
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeImportModal()">Cancelar</button>
+        <button class="btn btn-primary" id="importConfirmBtn" onclick="confirmImport()" style="display:none;">✅
+          Confirmar importación</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+
+

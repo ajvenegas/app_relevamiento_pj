@@ -1,0 +1,8 @@
+.env
+docker-compose.yml
+Dockerfile
+requirements.txt
+todo
+padron/*
+scripts/*
+data/*

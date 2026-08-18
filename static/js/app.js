@@ -1,0 +1,173 @@
+function showPage(name) {
+    document.querySelectorAll('.app-page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('page-' + name).classList.add('active');
+    const tabs = document.querySelectorAll('.nav-tab');
+    tabs.forEach(t => { if (t.textContent.toLowerCase().includes(name.slice(0, 4))) t.classList.add('active'); });
+    if (name === 'inicio') renderInicio();
+    if (name === 'panel') renderPanel();
+    if (name === 'padron') renderPadron();
+    if (name === 'recorrido') initRecorrido();
+    if (name === 'mapa') renderMapa();
+    document.getElementById('navTabs').classList.remove('open');
+}
+
+function toggleMobileNav() {
+    document.getElementById('navTabs').classList.toggle('open');
+}
+
+function initApp() {
+    initPadronFilters();
+    filteredPadron = [...PADRON];
+    renderInicio();
+
+    // Close dropdown on click outside
+    document.addEventListener('click', (e) => {
+    if (!e.target.closest('#cargaSearch') && !e.target.closest('#cargaDropdown')) {
+        document.getElementById('cargaDropdown').style.display = 'none';
+    }
+    });
+
+    // Tab key navigation
+    document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+    });
+}
+
+async function handleLogin() {
+    const user = document.getElementById('userInput').value;
+    const password = document.getElementById('passInput').value;
+
+    try {
+        const res = await fetch('/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},  // TODO: chusmear esta linea
+            body: JSON.stringify({user, password})
+        })
+        if(res.ok){
+            window.location.href = '/';
+        } else {
+            const errorMsg = document.getElementById('incorrectCredentialsErrorMsg');
+            errorMsg.style.display = 'block';
+            document.getElementById('passInput').value = '';
+            document.getElementById('passInput').focus();        
+        }
+    } catch {
+        const errorMsg = document.getElementById('processingErrorMsg');
+        errorMsg.style.display = 'block';
+    }
+}
+
+
+// Extra: Permite que el usuario pueda dar "Enter" en el teclado para ingresar
+document.addEventListener('DOMContentLoaded', () => {
+    const input = document.getElementById('passInput');
+    if(input) {
+        input.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                handleLogin();
+            }
+        });
+    }
+});
+
+// Formatea una fecha como DD/MM/AAAA
+function fmtDate(d) {
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = d.getFullYear();
+    return dd + '/' + mm + '/' + yy;
+}
+
+
+async function cargarDatos() {
+    if (!document.getElementById('loadingOverlay')) {
+    const ol = document.createElement('div');
+    ol.id = 'loadingOverlay';
+    ol.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,119,182,0.85);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;color:white;font-family:Barlow,sans-serif;';
+    ol.innerHTML = '<div style="font-size:1.2rem;font-weight:600;">Cargando padrón</div><div id="loadingMsg" style="font-size:0.85rem;margin-top:8px;opacity:0.8;">Espere por favor</div>';
+    document.body.prepend(ol);
+    }
+
+    try {
+    const res  = await fetch('/afiliados');
+    if(!res.ok){
+        throw new Error('Error de red o sesión expirada.')
+    }
+
+    const data = await res.json();
+    if (!data.ok) throw new Error(json.error || 'Error al leer la planilla');
+
+    PADRON = data.map((afiliado, index) => {
+        const listaSeguimientos = afiliado.seguimientos || [];
+        const ultimoSeguimiento = listaSeguimientos.length > 0 ? listaSeguimientos[listaSeguimientos.length - 1] : null; 
+        const obj = {
+            id:             afiliado.id || index + 1,
+            apellido:       afiliado.apellido || '—',
+            nombre:         afiliado.nombre || '—',
+            dni:            afiliado.dni || '—',
+            barrio:         afiliado.barrio || '—',
+            circuito:       afiliado.circuito || '—',
+            comuna:         afiliado.comuna || '—',
+            domicilio:      afiliado.domicilio || '—',
+            telefono:       afiliado.telefono || '—',
+            telalt:         afiliado.telalt || '—',
+            mail:           afiliado.mail || '—',
+            nacimiento:     afiliado.nacimiento || '—',
+            genero:         afiliado.genero || '—',
+            profesion:      afiliado.profesion || '—',
+            afiliacion:     afiliado.fecha_afiliacion || '—',
+            organizacion:   ultimoSeguimiento.organizacion_observada || '—',
+            observaciones:  ultimoSeguimiento.observaciones || '—',
+            quiereCarnet:   ultimoSeguimiento.quiere_carnet_actualizado || '—',
+            operador:       ultimoSeguimiento.operador || '—',
+            fechaCarga:     ultimoSeguimiento.fecha || '—',
+            tipoContacto:   ultimoSeguimiento.tipo_contacto || '—',
+            pisoDpto:       afiliado.piso_dpto || '—',
+            cp:             afiliado.cp || '—',
+            ultimoContacto: ultimoSeguimiento.fecha || null,
+            ultimoTipo:     ultimoSeguimiento.tipo_contacto || null,
+            ultimoOperador: ultimoSeguimiento.operador || null,
+            seguimientos:   listaSeguimientos
+        };
+        // Si la fila tiene tipo de contacto, armar el historial de seguimientos
+        if (obj.tipoContacto) {
+            obj.seguimientos = [{
+            fecha:         obj.fechaCarga    || '',
+            operador:      obj.operador      || '',
+            tipo:          obj.tipoContacto  || '',
+            organizacion:  obj.organizacion  || '',
+            carnet:        obj.quiereCarnet  || '',
+            telefono:      obj.telefono      || '',
+            observaciones: obj.observaciones || ''
+            }];
+            obj.ultimoContacto = obj.fechaCarga  || null;
+            obj.ultimoTipo     = obj.tipoContacto;
+            obj.ultimoOperador = obj.operador    || '';
+        }
+        return obj;
+        });
+
+    const ol = document.getElementById('loadingOverlay');
+    if (ol) ol.remove();
+    initApp();
+
+    } catch(error) {
+    console.error('Error Google Sheets:', error);
+    const ol = document.getElementById('loadingOverlay');
+    if (ol) {
+        ol.innerHTML = '<div style="text-align:center;padding:32px;">' +
+        '<div style="font-size:1.1rem;font-weight:600;margin-bottom:8px;">Error al conectar con Google Sheets</div>' +
+        '<div style="font-size:0.85rem;margin-bottom:20px;">' + error.message + '</div>' +
+        '<button onclick="location.reload()" style="background:white;color:#0077B6;border:none;padding:10px 24px;border-radius:8px;font-weight:600;cursor:pointer;">Reintentar</button>' +
+        '</div>';
+    }
+    }
+}
+
+// Arranque
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', cargarDatos);
+} else {
+    cargarDatos();
+}

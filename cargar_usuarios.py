@@ -42,7 +42,7 @@ try:
                 permits=permiso
             )
 
-            print("DATABASE: Se agrego f{username} con password f{contraseña} exitosamente.")
+            print(f"DATABASE: Se agrego {username} con password {contraseña} exitosamente.")
 
             # Lo agregamos a la sesión
             db.add(nuevo_usuario)

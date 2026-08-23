@@ -27,7 +27,7 @@
       <button class="nav-tab" onclick="showPage('padron')">👥 Padrón</button>
       <button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>
       <button class="nav-tab" onclick="showPage('exportar')">📥 Exportar</button>
-      <button class="nav-tab" onclick="logout()">🚪 Salir</button>
+      <button class="nav-tab" onclick="cerrarSesion()">🚪 Salir</button>
     </div>
     <button class="nav-mobile-toggle" onclick="toggleMobileNav()">☰</button>
   </nav>
@@ -57,7 +57,7 @@
     <!-- HERO CON STATS -->
     <div class="hero">
       <div class="hero-title">Sistema de Relevamiento Territorial</div>
-      <div class="hero-sub">Partido Justicialista · Comuna 5</div>
+      <div class="hero-sub" id="titulo-comuna">Partido Justicialista · Cargando...</div>
       <div class="stats-grid" id="heroStats"></div>
     </div>
 
@@ -146,6 +146,7 @@
               <th>Apellido y Nombre</th>
               <th>DNI</th>
               <th>Domicilio</th>
+              <th>Depto.</th>
               <th>Barrio</th>
               <th>Circuito</th>
               <th>Último contacto</th>
@@ -263,6 +264,7 @@
           </div>
           <div style="margin-top:8px;"><span class="form-label">Domicilio</span><br><span id="mDomicilio"></span></div>
           <div class="form-row" style="margin-top:8px;">
+            <div><span class="form-label">Depto.</span><br><span id="mPisoDepto"></span></div>
             <div><span class="form-label">Barrio</span><br><span id="mBarrio"></span></div>
             <div><span class="form-label">Circuito</span><br><span id="mCircuito"></span></div>
           </div>

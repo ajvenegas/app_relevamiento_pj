@@ -28,10 +28,9 @@ class Afiliado(Base):
     novedad = Column(String, nullable=True)
     
     # Datos de locación
-    comuna = Column(String, nullable=True)  # TODO: comuna como string? no me conviene como número? adaptar la base de datos para que sea un número
+    comuna = Column(Integer, nullable=True)
     barrio = Column(String, index=True, nullable=True)
     circuito = Column(String, index=True, nullable=True)
-    comuna = Column(String, nullable=False)
     domicilio = Column(String, nullable=True)
     piso_dpto = Column(String, nullable=True)
     cp = Column(String, nullable=True)
@@ -39,11 +38,7 @@ class Afiliado(Base):
     # Datos de contacto
     telefono = Column(String, nullable=True)
     telefono_alternativo = Column(String, nullable=True)
-    mail = Column(String, nullable=True)
-    
-    # Datos políticos
-    organizacion = Column(String, nullable=True)
-    quiere_carnet = Column(String, nullable=True)
+    mail = Column(String, nullable=True)    
     
     # Relación: Un afiliado tiene muchos seguimientos
     seguimientos = relationship("Seguimiento", back_populates="afiliado", cascade="all, delete-orphan")

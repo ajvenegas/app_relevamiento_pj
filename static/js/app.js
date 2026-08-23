@@ -23,9 +23,13 @@ function initApp() {
 
     // Close dropdown on click outside
     document.addEventListener('click', (e) => {
-    if (!e.target.closest('#cargaSearch') && !e.target.closest('#cargaDropdown')) {
-        document.getElementById('cargaDropdown').style.display = 'none';
-    }
+        if (!e.target.closest('#cargaSearch') && !e.target.closest('#cargaDropdown')) {
+            const dropdown = document.getElementById('cargaDropdown');
+            // Solo lo ocultamos si realmente existe en la pantalla
+            if (dropdown) {
+                dropdown.style.display = 'none';
+            }
+        }
     });
 
     // Tab key navigation
@@ -96,7 +100,8 @@ async function cargarDatos() {
     }
 
     const data = await res.json();
-    if (!data.ok) throw new Error(json.error || 'Error al leer la planilla');
+
+    console.log("Datos crudos:", data)
 
     PADRON = data.map((afiliado, index) => {
         const listaSeguimientos = afiliado.seguimientos || [];
@@ -117,34 +122,30 @@ async function cargarDatos() {
             genero:         afiliado.genero || '—',
             profesion:      afiliado.profesion || '—',
             afiliacion:     afiliado.fecha_afiliacion || '—',
-            organizacion:   ultimoSeguimiento.organizacion_observada || '—',
-            observaciones:  ultimoSeguimiento.observaciones || '—',
-            quiereCarnet:   ultimoSeguimiento.quiere_carnet_actualizado || '—',
-            operador:       ultimoSeguimiento.operador || '—',
-            fechaCarga:     ultimoSeguimiento.fecha || '—',
-            tipoContacto:   ultimoSeguimiento.tipo_contacto || '—',
+            
+            organizacion:   ultimoSeguimiento?.organizacion_observada || '—',
+            observaciones:  ultimoSeguimiento?.observaciones || '—',
+            quiereCarnet:   ultimoSeguimiento?.quiere_carnet_actualizado || '—',
+            operador:       ultimoSeguimiento?.operador || '—',
+            fechaCarga:     ultimoSeguimiento?.fecha || '—',
+            tipoContacto:   ultimoSeguimiento?.tipo_contacto || '—',
+            
             pisoDpto:       afiliado.piso_dpto || '—',
             cp:             afiliado.cp || '—',
-            ultimoContacto: ultimoSeguimiento.fecha || null,
-            ultimoTipo:     ultimoSeguimiento.tipo_contacto || null,
-            ultimoOperador: ultimoSeguimiento.operador || null,
-            seguimientos:   listaSeguimientos
+            
+            ultimoContacto: ultimoSeguimiento?.fecha || null,
+            ultimoTipo:     ultimoSeguimiento?.tipo_contacto || null,
+            ultimoOperador: ultimoSeguimiento?.operador || null,
+            seguimientos:   listaSeguimientos.map(s => ({
+                fecha:         s.fechaCarga    || '',
+                operador:      s.operador      || '',
+                tipo:          s.tipoContacto  || '',
+                organizacion:  s.organizacion  || '',
+                carnet:        s.quiereCarnet  || '',
+                telefono:      s.telefono      || '',
+                observaciones: s.observaciones || ''
+            }))
         };
-        // Si la fila tiene tipo de contacto, armar el historial de seguimientos
-        if (obj.tipoContacto) {
-            obj.seguimientos = [{
-            fecha:         obj.fechaCarga    || '',
-            operador:      obj.operador      || '',
-            tipo:          obj.tipoContacto  || '',
-            organizacion:  obj.organizacion  || '',
-            carnet:        obj.quiereCarnet  || '',
-            telefono:      obj.telefono      || '',
-            observaciones: obj.observaciones || ''
-            }];
-            obj.ultimoContacto = obj.fechaCarga  || null;
-            obj.ultimoTipo     = obj.tipoContacto;
-            obj.ultimoOperador = obj.operador    || '';
-        }
         return obj;
         });
 
@@ -153,15 +154,45 @@ async function cargarDatos() {
     initApp();
 
     } catch(error) {
-    console.error('Error Google Sheets:', error);
+    console.error('Error cargando la base de datos:', error);
     const ol = document.getElementById('loadingOverlay');
     if (ol) {
         ol.innerHTML = '<div style="text-align:center;padding:32px;">' +
-        '<div style="font-size:1.1rem;font-weight:600;margin-bottom:8px;">Error al conectar con Google Sheets</div>' +
+        '<div style="font-size:1.1rem;font-weight:600;margin-bottom:8px;">Error al cargar la base de datos</div>' +
         '<div style="font-size:0.85rem;margin-bottom:20px;">' + error.message + '</div>' +
         '<button onclick="location.reload()" style="background:white;color:#0077B6;border:none;padding:10px 24px;border-radius:8px;font-weight:600;cursor:pointer;">Reintentar</button>' +
         '</div>';
     }
+    }
+
+    const resUser = await fetch('/me');
+    if(resUser.ok){
+        const userData = await resUser.json()
+        const texto_en_pantalla = userData.comuna === 0 ? 'Partido Justicialista · CABA' : 'Partido Justicialista · Comuna ' + userData.comuna;
+
+        const elemTitulo = document.getElementById('titulo-comuna');
+        if(elemTitulo){
+            elemTitulo.textContent = texto_en_pantalla;
+        }
+    }
+}
+
+async function cerrarSesion(){
+    try {
+        const res = await fetch ('/logout', {
+            method: 'POST'
+        });
+
+        if(res.ok){
+            if (typeof PADRON != 'undefined'){
+                PADRON = [];
+            }
+            window.location.href = '/login';
+        } else {
+            console.error("Hubo un error al cerrar sesión. Intente nuevamente.")
+        }
+    } catch (error) {
+        console.error("Error de red al salir: " , error);
     }
 }
 

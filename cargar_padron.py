@@ -2,6 +2,47 @@ import pandas as pd
 from database import SessionLocal, engine
 import models
 
+def parsear_direccion(direccion_cruda):
+    """
+    Toma un string de dirección sucia y devuelve una tupla con 3 valores limpios:
+    (direccion_real, depto_final, cp)
+    """
+    if not direccion_cruda:
+        return "", "", ""
+        
+    # Separamos todo por comas y le sacamos los espacios en blanco a los bordes
+    partes = [p.strip() for p in str(direccion_cruda).split(',')]
+    
+    # 1. La calle y número siempre es el primer elemento
+    direccion_real = partes[0] if len(partes) > 0 else ""
+    
+    cp = ""
+    piso = ""
+    depto = ""
+    
+    # 2. Buscamos las etiquetas en el resto de las partes
+    for parte in partes[1:]:
+        parte_upper = parte.upper()
+        
+        if parte_upper.startswith("CP:"):
+            cp = parte[3:].strip() # Cortamos el "CP:" y limpiamos
+        elif parte_upper.startswith("PISO:"):
+            piso = parte[5:].strip() # Cortamos el "PISO:" y limpiamos
+        elif parte_upper.startswith("DEPTO:"):
+            depto = parte[6:].strip() # Cortamos el "DEPTO:" y limpiamos
+
+    # 3. Armamos el string final del departamento combinando piso y depto
+    depto_final_parts = []
+    if piso:
+        depto_final_parts.append(f"Piso {piso}")
+    if depto:
+        depto_final_parts.append(f"Dpto {depto}")
+        
+    depto_final = " ".join(depto_final_parts)
+    
+    return direccion_real, depto_final, cp
+
+
 # 1. Aseguramos que la tabla afiliados exista
 models.Base.metadata.create_all(bind=engine)
 
@@ -27,12 +68,25 @@ print("🔍 Analizando novedades...")
 
 # PASO A: Analizar el padrón nuevo (detectar Nuevos, Mudados y Normales)
 for dni, datos in padron_nuevo.items():
+
+    # Con esto no leemos la linea de los headers.
+    if datos.get('Cod. Sección') == 'Cod. Sección':
+        continue
+
+    # Le saco los 0s a la izquierda de los códigos del circuito.
+    circuito_limpio = str(datos.get('Cod. Circuito', '')).strip().lstrip('0')
+    if not circuito_limpio.isdigit():
+        circuito_limpio = ""
     novedad = ""
-    
+
+    # Chequear si es nuevo o si se mudo.
     if dni not in padron_viejo:
         novedad = "Nuevo"
     elif padron_viejo[dni]['Domicilio'] != datos['Domicilio']:
         novedad = "Mudado"
+
+    # Separo y limpio los datos del domicilio
+    domicilio, piso_dpto, cp = parsear_direccion(str(datos.get('Domicilio', '')))
 
     # Mapeamos los datos del Excel al Modelo de SQLAlchemy
     afiliado = models.Afiliado(
@@ -44,11 +98,13 @@ for dni, datos in padron_nuevo.items():
         fecha_nacimiento=str(datos.get('Fecha nacimiento', '')),
         fecha_afiliacion=str(datos.get('Fecha afiliación', '')),
         profesion=str(datos.get('Profesión', '')),
+        novedad=novedad,
+        comuna=str(datos.get('Cod. Sección', '')).strip(),
         barrio=str(datos.get('Circuito', '')),
-        circuito=str(datos.get('CircuitoCod.', '')),
-        comuna=str(datos.get('Cod. Sección', '')),
-        domicilio=str(datos.get('Domicilio', '')),
-        novedad=novedad
+        circuito=circuito_limpio,
+        domicilio=domicilio,
+        piso_dpto=piso_dpto,
+        cp=cp
     )
 
     afiliados_a_guardar.append(afiliado)
@@ -56,6 +112,8 @@ for dni, datos in padron_nuevo.items():
 # PASO B: Analizar los que desaparecieron (Difuntos o Bajas)
 for dni, datos in padron_viejo.items():
     if dni not in padron_nuevo:
+        # Separo y limpio los datos del domicilio
+        domicilio, piso_dpto, cp = parsear_direccion(str(datos.get('Domicilio', '')))
         # Los agregamos a la base usando sus datos viejos, pero marcados
         afiliado = models.Afiliado(
             dni=dni,
@@ -66,17 +124,23 @@ for dni, datos in padron_viejo.items():
             fecha_nacimiento=str(datos.get('Fecha nacimiento', '')),
             fecha_afiliacion=str(datos.get('Fecha afiliación', '')),
             profesion=str(datos.get('Profesión', '')),
+            novedad="Baja",
+            comuna=str(datos.get('Cod. Sección', '')).strip(),
             barrio=str(datos.get('Circuito', '')),
-            circuito=str(datos.get('CircuitoCod.', '')),
-            comuna=str(datos.get('Sección', '')),
-            domicilio=str(datos.get('Domicilio', '')),
-            novedad="Baja"
+            circuito=circuito_limpio,
+            domicilio=domicilio,
+            piso_dpto=piso_dpto,
+            cp=cp
         )
         afiliados_a_guardar.append(afiliado)
 
 print(f"💾 Guardando {len(afiliados_a_guardar)} afiliados en la base de datos...")
 
 try:
+    print("🧹 Limpiando base de datos anterior...")
+    db.query(models.Afiliado).delete()
+    db.commit()
+
     # bulk_save_objects es extremadamente rápido para bases de datos grandes
     db.bulk_save_objects(afiliados_a_guardar)
     db.commit()

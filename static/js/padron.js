@@ -92,6 +92,8 @@ function renderPadron() {
     <td style="cursor:pointer; font-weight:600;" onclick="openModal(${a.id})">${a.apellido}, ${a.nombre}</td>
     <td>${a.dni}</td>
     <td style="font-size:0.8rem;">${a.domicilio}</td>
+    <td>${a.pisoDpto}</td>
+    <td>${a.cp}</td>
     <td>${a.barrio}</td>
     <td>${a.circuito}</td>
     <td>${badge}</td>
@@ -151,6 +153,8 @@ function openModal(id) {
     document.getElementById('mDNI').textContent = a.dni;
     document.getElementById('mMail').textContent = a.mail || '—';
     document.getElementById('mDomicilio').textContent = a.domicilio;
+    document.getElementById('mPisoDepto').textContent = a.pisoDpto ||  '—';
+    document.getElementById('mCp').textContent = a.cp ||  '—';
     document.getElementById('mBarrio').textContent = a.barrio;
     document.getElementById('mCircuito').textContent = `${a.circuito} — Comuna ${a.comuna}`;
     document.getElementById('mTelefono').textContent = a.telefono || '—';
@@ -211,21 +215,30 @@ async function guardarSeguimientoModal() {
 
     const seg = { fecha, operador, tipo, organizacion: org, carnet, telefono: tel, observaciones: obs };
 
-    // Guardar en Google Sheets
     try {
-    const res = await fetch(SHEETS_URL, {
-        method:  'POST',
-        body:    JSON.stringify({
-        action:      'guardarSeguimiento',
-        dni:         a.dni,
-        seguimiento: seg
-        })
-    });
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error || 'Error al guardar');
-    } catch(e) {
-    alert('Error al guardar en Google Sheets: ' + e.message);
-    return;
+        const res = await fetch('/seguimiento', {
+            method:  'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body:    JSON.stringify({
+            action:      'guardarSeguimiento',
+            dni:         a.dni,
+            seguimiento: seg
+            })
+        });
+
+        if (!res.ok) {
+            const error_crudo = await res.text();
+            console.error("Error devuelto por la API:", error_crudo);
+            alert("Hubo un error al guardar. Revisá la consola (F12).");
+            return;
+        }
+
+        const data = await res.json();
+        console.log("¡Guardado con exito!", data);
+    } catch (error) {
+        console.error("Fallo la conexión con el servidor:", error);
     }
 
     // Actualizar en memoria para refrescar la vista sin recargar

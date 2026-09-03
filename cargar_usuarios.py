@@ -25,21 +25,23 @@ try:
             
             # Extraemos los datos (ajustá "usuario" y "clave" según cómo se llamen en tu JSON)
             username = datos.get("usuario")
-            contraseña = datos.get("contraseña")
-            password_hasheada = datos.get("contraseña_hasheada")
-            permiso = datos.get("permiso")
+            contraseña = datos.get("contrasenia")
+            password_hasheada = datos.get("contrasenia_hasheada")
+            permiso_comuna = datos.get("permiso_comuna")
+            es_basica = datos.get("es_basica")
 
             # Verificamos si el usuario ya existe en SQL para no duplicarlo
-            usuario_existente = db.query(models.User).filter(models.User.username == username).first()
+            usuario_existente = db.query(models.User).filter(models.User.usuario == username).first()
             if usuario_existente:
                 omitidos += 1
                 continue
 
             # Creamos el objeto del modelo User
             nuevo_usuario = models.User(
-                username=username,
-                hashed_password=password_hasheada,
-                permits=permiso
+                usuario=username,
+                contraseña_hasheada=password_hasheada,
+                permiso_comuna=permiso_comuna,
+                es_basica=es_basica
             )
 
             print(f"DATABASE: Se agrego {username} con password {contraseña} exitosamente.")
@@ -62,3 +64,4 @@ except Exception as e:
 finally:
     # Siempre cerramos la sesión al terminar
     db.close()
+

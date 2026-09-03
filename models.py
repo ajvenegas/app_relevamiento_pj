@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, Boolean, String, Text, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -8,11 +8,25 @@ class User(Base):
     __tablename__ = "usuarios"
 
     id = Column(Integer, primary_key=True, index=True)
-    username = Column(String, unique=True, index=True, nullable=False)
-    hashed_password = Column(String, nullable=False)
-    permits = Column(Integer, default=1)
+    usuario = Column(String, unique=True, index=True, nullable=False)
+    contraseña_hasheada = Column(String, nullable=False)
+    permiso_comuna = Column(Integer, nullable=False)
+    es_basica = Column (Boolean, nullable=False)
+    
+    permiso_circuitos = relationship("CircuitoPermitido", back_populates="usuario")
 
-# 2. Tabla de Padrón (Afiliados)
+
+# 2. Tabla de Permisos de las Básicas
+class CircuitoPermitido(Base):
+    __tablename__ = "circuitos_permitidos"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"))
+    circuito = Column(String)  # Se guarda como texto, ej: "15"
+
+    usuario = relationship("User", back_populates="permiso_circuitos")
+
+# 3. Tabla de Padrón (Afiliados)
 class Afiliado(Base):
     __tablename__ = "afiliados"
 
@@ -43,7 +57,7 @@ class Afiliado(Base):
     # Relación: Un afiliado tiene muchos seguimientos
     seguimientos = relationship("Seguimiento", back_populates="afiliado", cascade="all, delete-orphan")
 
-# 3. Tabla de Seguimientos (Historial de contactos)
+# 4. Tabla de Seguimientos (Historial de contactos)
 class Seguimiento(Base):
     __tablename__ = "seguimientos"
 

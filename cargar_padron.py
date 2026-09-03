@@ -69,8 +69,9 @@ print("🔍 Analizando novedades...")
 # PASO A: Analizar el padrón nuevo (detectar Nuevos, Mudados y Normales)
 for dni, datos in padron_nuevo.items():
 
-    # Con esto no leemos la linea de los headers.
-    if datos.get('Cod. Sección') == 'Cod. Sección':
+    # Con esto no leemos la linea de los headers ni comunas que no sean de Argentina.
+    comuna = str(datos.get('Cod. Sección', '')).strip()
+    if comuna == 'Cod. Sección' or not comuna.isdigit():
         continue
 
     # Le saco los 0s a la izquierda de los códigos del circuito.
@@ -99,7 +100,7 @@ for dni, datos in padron_nuevo.items():
         fecha_afiliacion=str(datos.get('Fecha afiliación', '')),
         profesion=str(datos.get('Profesión', '')),
         novedad=novedad,
-        comuna=str(datos.get('Cod. Sección', '')).strip(),
+        comuna=int(comuna),
         barrio=str(datos.get('Circuito', '')),
         circuito=circuito_limpio,
         domicilio=domicilio,
@@ -111,7 +112,8 @@ for dni, datos in padron_nuevo.items():
 
 # PASO B: Analizar los que desaparecieron (Difuntos o Bajas)
 for dni, datos in padron_viejo.items():
-    if dni not in padron_nuevo:
+    comuna = str(datos.get('Cod. Sección', '')).strip()
+    if dni not in padron_nuevo and comuna.isdigit():
         # Separo y limpio los datos del domicilio
         domicilio, piso_dpto, cp = parsear_direccion(str(datos.get('Domicilio', '')))
         # Los agregamos a la base usando sus datos viejos, pero marcados
@@ -125,7 +127,7 @@ for dni, datos in padron_viejo.items():
             fecha_afiliacion=str(datos.get('Fecha afiliación', '')),
             profesion=str(datos.get('Profesión', '')),
             novedad="Baja",
-            comuna=str(datos.get('Cod. Sección', '')).strip(),
+            comuna=int(comuna),
             barrio=str(datos.get('Circuito', '')),
             circuito=circuito_limpio,
             domicilio=domicilio,

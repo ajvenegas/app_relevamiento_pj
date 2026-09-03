@@ -5,7 +5,7 @@ function showPage(name) {
     const tabs = document.querySelectorAll('.nav-tab');
     tabs.forEach(t => { if (t.textContent.toLowerCase().includes(name.slice(0, 4))) t.classList.add('active'); });
     if (name === 'inicio') renderInicio();
-    if (name === 'panel') renderPanel();
+    if (name == 'asignar_circuitos') renderAsignarCircuito();
     if (name === 'padron') renderPadron();
     if (name === 'recorrido') initRecorrido();
     if (name === 'mapa') renderMapa();
@@ -39,13 +39,13 @@ function initApp() {
 }
 
 async function handleLogin() {
+    event.preventDefault()
     const user = document.getElementById('userInput').value;
     const password = document.getElementById('passInput').value;
-
     try {
         const res = await fetch('/login', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},  // TODO: chusmear esta linea
+            headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({user, password})
         })
         if(res.ok){
@@ -165,7 +165,7 @@ async function cargarDatos() {
     }
     }
 
-    const resUser = await fetch('/me');
+    const resUser = await fetch('/me', {cache: 'no-store'});
     if(resUser.ok){
         const userData = await resUser.json()
         const texto_en_pantalla = userData.comuna === 0 ? 'Partido Justicialista · CABA' : 'Partido Justicialista · Comuna ' + userData.comuna;

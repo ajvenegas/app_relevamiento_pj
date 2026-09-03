@@ -1,8 +1,9 @@
 .env
+__pycache__
 docker-compose.yml
 Dockerfile
 requirements.txt
 todo
 padrones/*
 scripts/*
-data/*
+data/*  

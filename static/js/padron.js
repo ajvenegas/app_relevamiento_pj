@@ -93,7 +93,6 @@ function renderPadron() {
     <td>${a.dni}</td>
     <td style="font-size:0.8rem;">${a.domicilio}</td>
     <td>${a.pisoDpto}</td>
-    <td>${a.cp}</td>
     <td>${a.barrio}</td>
     <td>${a.circuito}</td>
     <td>${badge}</td>
@@ -154,7 +153,6 @@ function openModal(id) {
     document.getElementById('mMail').textContent = a.mail || '—';
     document.getElementById('mDomicilio').textContent = a.domicilio;
     document.getElementById('mPisoDepto').textContent = a.pisoDpto ||  '—';
-    document.getElementById('mCp').textContent = a.cp ||  '—';
     document.getElementById('mBarrio').textContent = a.barrio;
     document.getElementById('mCircuito').textContent = `${a.circuito} — Comuna ${a.comuna}`;
     document.getElementById('mTelefono').textContent = a.telefono || '—';

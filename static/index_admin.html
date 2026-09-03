@@ -8,14 +8,11 @@
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/charts.js"></script>
-  <script src="js/padron.js"></script>
-  <script src="js/recorrido.js"></script>
-  <script src="js/app.js"></script>
-
-
-
+  <script src="js/config.js" defer></script>
+  <script src="js/charts.js" defer></script>
+  <script src="js/padron.js" defer></script>
+  <script src="js/recorrido.js" defer></script>
+  <script src="js/app.js" defer></script>
 
   <!-- NAV -->
   <nav class="topnav">
@@ -25,7 +22,8 @@
     <div class="nav-tabs" id="navTabs">
       <button class="nav-tab active" onclick="showPage('inicio')">🏠 Inicio</button>
       <button class="nav-tab" onclick="showPage('padron')">👥 Padrón</button>
-      <button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>
+      <button class="nav-tab" onclick="showPage('asignar_circuitos')">🗺️ Asignar circuito</button>
+      <!--<button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>-->
       <button class="nav-tab" onclick="showPage('exportar')">📥 Exportar</button>
       <button class="nav-tab" onclick="cerrarSesion()">🚪 Salir</button>
     </div>
@@ -61,48 +59,110 @@
       <div class="stats-grid" id="heroStats"></div>
     </div>
 
-    <!-- GRÁFICO 1: Torta contactados vs no contactados -->
-    <div class="charts-grid">
-      <div class="chart-card">
-        <div class="chart-title">🎯 Contactos sobre Total de Afiliados</div>
-        <div class="chart-container">
-          <canvas id="chartContactosTorta"></canvas>
-        </div>
-      </div>
-
-      <!-- GRÁFICO 3: Torta tipo de contacto -->
-      <div class="chart-card">
-        <div class="chart-title">📞 Distribución por Tipo de Contacto</div>
-        <div class="chart-container">
-          <canvas id="chartTipoContactoTorta"></canvas>
-        </div>
-      </div>
-    </div>
-
-    <!-- GRÁFICO 2: Barras por organización -->
-    <div class="chart-card-full">
-      <div class="chart-title">🏢 Afiliados por Organización</div>
-      <div class="chart-container">
-        <canvas id="chartOrgBarras"></canvas>
-      </div>
-    </div>
-
-    <!-- GRÁFICO 4: Barras cobertura por circuito -->
-    <div class="chart-card-full">
-      <div class="chart-title">📍 Porcentaje de Cobertura por Circuito Electoral</div>
-      <div class="chart-container-tall">
-        <canvas id="chartCircuitoCobertura"></canvas>
-      </div>
-    </div>
-
-    <!-- Cards originales mantenidas para compatibilidad (ocultas, usadas por otras funciones) -->
-    <div style="display:none">
-      <div id="contactTypeStats"></div>
-      <div id="orgStats"></div>
-      <div id="carnetStats"></div>
-      <div id="circuitoCoverage"></div>
-    </div>
+    <!-- TABS -->
+  <div class="tabs-container">
+    <button class="tab-btn active" onclick="cambiarTab('estado-general', event)">1. Estado general CABA</button>
+    <button class="tab-btn" onclick="cambiarTab('contacto-y-ref-politica', event)">2. Contacto y referencia política</button>
   </div>
+
+  <!-- GRAFICOS DE ADMINISTRADOR -->
+    <div id="tab-estado-general" class="tab-content active">
+      <div class="grafico-card">
+        <div class="grafico-header">
+          <h3>RANKING DE COMUNAS POR % CONTACTADOS</h3>
+          <span class="grafico-sub">de mayor a menor</span>
+        </div>
+    
+        <div class="grafico-container" style="position: relative; width: 100%; max-width: none; height: 400px; margin: 0 auto;">
+            <canvas id="graficoComunas"></canvas>
+        </div>
+      </div>
+  
+      <div class="charts-row" style="margin-top: 20px;">
+        <div class="grafico-card">
+          <div class="grafico-header">
+              <h3>AFILIADOS POR COMUNA</h3>
+              <span class="grafico-sub">tamaño del padrón</span>
+          </div>
+        
+          <div class="grafico-container" style="position: relative; width: 100%; max-width: none; height: 400px; margin: 0 auto;">
+              <canvas id="graficoAfiliadosComuna"></canvas>
+          </div>
+        </div>
+        
+        <div class="grafico-card">
+          <div class="grafico-header">
+            <h3>AFILIADOS POR GRUPO ETARIO</h3>
+            <span class="grafico-sub">Cinco grupos separados por sexo</span>
+          </div>
+  
+          <div class="grafico-kpis">
+            <div class="kpi-box">
+                <div class="kpi-label">
+                    <span class="color-dot verde"></span> Total mujeres
+                </div>
+                <div class="kpi-value" id="total-mujeres">0</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">
+                  <span class="color-dot violeta"></span> Total varones
+              </div>
+              <div class="kpi-value" id="total-varones">0</div>
+            </div>
+          </div>
+  
+          <div class="grafico-container" style="position: relative; width: 100%; max-width: none; height: 300px; margin: 0 auto;">
+              <canvas id="graficoEdades"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  
+    <div id="tab-contacto-y-ref-politica" class="tab-content">
+      <div class="grafico-card">
+        <div class="grafico-header">
+          <h3>ESTADO DEL CONTACTO</h3>
+          <span class="grafico-sub" id="sub-estado-contacto-por-comuna">Cargando...</span>
+        </div>
+        <div class="grafico-container" style="position: relative; width: 100%; height: 400px;">
+            <canvas id="graficoEstadoContactoPorComuna" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;"></canvas>
+        </div>
+      </div>
+  
+      <div class="grafico-card" style="width: 100%; margin-top: 20px;">
+        <div class="grafico-header">
+          <h3>REFERENCIA POLÍTICA / ORGANIZACIÓN</h3>
+          <span class="grafico-sub">Apilado por circuito</span>
+        </div>
+        <div class="grafico-container" style="position: relative; width: 100%; height: 400px;">
+          <canvas id="graficoReferencia"></canvas>
+        </div>
+      </div>
+      
+      <div class="grafico-card">
+        <div class="grafico-header">
+            <h3>RANKING DE COMUNAS POR % AFINES</h3>
+            <span class="grafico-sub">Cámpora + PxC + NEP + Adherente, sobre contactados</span>
+        </div>
+        
+        <div class="table-wrap">
+            <table id="tablaRankingAfines">
+                <thead>
+                    <tr>
+                        <th>Comuna</th>
+                        <th style="text-align: right;">Afiliados</th>
+                        <th style="text-align: right;">Contactados</th>
+                        <th style="text-align: right;">% contactados</th>
+                        <th style="text-align: right;">% afines</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Se llena dinámicamente con JavaScript -->
+                </tbody>
+            </table>
+        </div>
+      </div>
+    </div>
 
 
 
@@ -409,6 +469,5 @@
     </div>
   </div>
 
-  <script>
 
 

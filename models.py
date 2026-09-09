@@ -22,7 +22,7 @@ class CircuitoPermitido(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     usuario_id = Column(Integer, ForeignKey("usuarios.id"))
-    circuito = Column(String)  # Se guarda como texto, ej: "15"
+    circuito = Column(Integer)  # Se guarda como texto, ej: "15"
 
     usuario = relationship("User", back_populates="permiso_circuitos")
 
@@ -44,7 +44,7 @@ class Afiliado(Base):
     # Datos de locación
     comuna = Column(Integer, nullable=True)
     barrio = Column(String, index=True, nullable=True)
-    circuito = Column(String, index=True, nullable=True)
+    circuito = Column(Integer, index=True, nullable=True)
     domicilio = Column(String, nullable=True)
     piso_dpto = Column(String, nullable=True)
     cp = Column(String, nullable=True)
@@ -65,6 +65,7 @@ class Seguimiento(Base):
     
     # Clave foránea que conecta con el afiliado
     afiliado_id = Column(Integer, ForeignKey("afiliados.id"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     
     # Datos del registro
     fecha = Column(DateTime, default=datetime.utcnow)
@@ -80,3 +81,14 @@ class Seguimiento(Base):
 
     # Relación inversa
     afiliado = relationship("Afiliado", back_populates="seguimientos")
+
+class Basica(Base):
+    __tablename__ = "basicas"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    nombre = Column(String, nullable=False)
+    comuna = Column(Integer, nullable=False)
+    direccion = Column(String, nullable=False)
+    barrio = Column(String, nullable=False)
+    nombre_de_usuario = Column(String, unique=True, nullable=False)

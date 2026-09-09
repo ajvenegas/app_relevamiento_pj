@@ -59,7 +59,7 @@ function clearFilters() {
     renderPadron();
 }
 
-function renderPadron() {
+async function renderPadron() {
     const total = filteredPadron.length;
     const totalPages = Math.ceil(total / PAGE_SIZE);
     const start = (currentPage - 1) * PAGE_SIZE;
@@ -85,20 +85,28 @@ function renderPadron() {
 
     let html = '';
     slice.forEach(a => {
-    const lastSeg = a.seguimientos.length > 0 ? a.seguimientos[a.seguimientos.length - 1] : null;
-    const badge = lastSeg ? `<span class="badge ${tipoBadge[lastSeg.tipo] || 'badge-gray'}">${tipoShort[lastSeg.tipo] || lastSeg.tipo}</span>` : '<span class="badge badge-gray">Sin contacto</span>';
-    const orgBadge = a.organizacion ? `<span class="badge badge-purple" title="${a.organizacion}">${a.organizacion.split(' ')[0]}</span>` : '—';
-    html += `<tr>
-    <td style="cursor:pointer; font-weight:600;" onclick="openModal(${a.id})">${a.apellido}, ${a.nombre}</td>
-    <td>${a.dni}</td>
-    <td style="font-size:0.8rem;">${a.domicilio}</td>
-    <td>${a.pisoDpto}</td>
-    <td>${a.barrio}</td>
-    <td>${a.circuito}</td>
-    <td>${badge}</td>
-    <td>${orgBadge}</td>
-    <td><button class="btn-icon" onclick="openModal(${a.id})" title="Registrar seguimiento">+</button></td>
-</tr>`;
+        try{
+            const lastSeg = a.seguimientos.length > 0 ? a.seguimientos[a.seguimientos.length - 1] : null;
+            // Fíjate que ahora dice lastSeg.tipo_contacto en vez de lastSeg.tipo
+            const badge = lastSeg 
+            ? `<span class="badge ${tipoBadge[lastSeg.tipo] || 'badge-gray'}">${tipoShort[lastSeg.tipo] || lastSeg.tipo}</span>` 
+            : '<span class="badge badge-gray">Sin contacto</span>';
+            const orgBadge = a.organizacion ? `<span class="badge badge-purple" title="${a.organizacion}">${a.organizacion.split(' ')[0]}</span>` : '—';
+            html += `<tr>
+            <td style="cursor:pointer; font-weight:600;" onclick="openModal(${a.id})">${a.apellido}, ${a.nombre}</td>
+            <td>${a.dni}</td>
+            <td style="font-size:0.8rem;">${a.domicilio}</td>
+            <td>${a.pisoDpto}</td>
+            <td>${a.barrio}</td>
+            <td>${a.circuito}</td>
+            <td>${badge}</td>
+            <td>${orgBadge}</td>
+            <td><button class="btn-icon" onclick="openModal(${a.id})" title="Registrar seguimiento">+</button></td>
+        </tr>`;
+        } catch (error) {
+            console.error(`❌ Error dibujando al afiliado ${a.dni} en el índice ${index}:`, error);
+            console.log("Datos que rompieron el código:", a);
+        }
     });
 
     document.getElementById('padronBody').innerHTML = html || '<tr><td colspan="8"><div class="empty-state"><div class="icon">🔍</div><p>No se encontraron afiliados</p></div></td></tr>';
@@ -110,11 +118,11 @@ function renderPadron() {
     const next = `<button class="page-btn" onclick="goPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''}>›</button>`;
     pages += prev;
     for (let p = 1; p <= totalPages; p++) {
-    if (p === 1 || p === totalPages || (p >= currentPage - range && p <= currentPage + range)) {
-        pages += `<button class="page-btn ${p === currentPage ? 'active' : ''}" onclick="goPage(${p})">${p}</button>`;
-    } else if (p === currentPage - range - 1 || p === currentPage + range + 1) {
-        pages += `<span style="padding:0 4px;color:var(--gray-400)">…</span>`;
-    }
+        if (p === 1 || p === totalPages || (p >= currentPage - range && p <= currentPage + range)) {
+            pages += `<button class="page-btn ${p === currentPage ? 'active' : ''}" onclick="goPage(${p})">${p}</button>`;
+        } else if (p === currentPage - range - 1 || p === currentPage + range + 1) {
+            pages += `<span style="padding:0 4px;color:var(--gray-400)">…</span>`;
+        }
     }
     pages += next;
     pages += `<span class="page-info">Pág. ${currentPage} / ${totalPages || 1}</span>`;
@@ -162,20 +170,24 @@ function openModal(id) {
     // Historial
     const hist = a.seguimientos;
     if (hist.length === 0) {
-    document.getElementById('modalHistorial').innerHTML = '<p style="color:var(--gray-400); font-size:0.85rem;">Sin seguimientos registrados.</p>';
+        document.getElementById('modalHistorial').innerHTML = '<p style="color:var(--gray-400); font-size:0.85rem;">Sin seguimientos registrados.</p>';
     } else {
-    document.getElementById('modalHistorial').innerHTML = [...hist].reverse().map(s => `
-    <div class="historial-item">
-    <div class="historial-meta">
-        <span>📅 ${formatearFecha(s.fecha)}</span>
-        <span>👤 ${s.operador}</span>
-    </div>
-    <div style="font-weight:600; margin-bottom:3px;">${s.tipo}</div>
-    ${s.carnet ? `<div style="font-size:0.78rem;">Carnet: ${s.carnet}</div>` : ''}
-    ${s.telefono ? `<div style="font-size:0.78rem;">Tel: ${s.telefono}</div>` : ''}
-    ${s.observaciones ? `<div style="font-size:0.78rem; color:var(--gray-600); margin-top:4px;">${s.observaciones}</div>` : ''}
-    </div>
-`).join('');
+        document.getElementById('modalHistorial').innerHTML = [...hist].reverse().map(s => `
+        <div class="historial-item">
+            <div class="historial-meta">
+                <span>📅 ${formatearFecha(s.fecha)}</span>
+                <span>👤 ${s.operador}</span>
+            </div>
+            
+            <div style="font-weight:600; margin-bottom:3px;">${s.tipo}</div>
+            
+            ${s.carnet ? `<div style="font-size:0.78rem;">Carnet: ${s.carnet}</div>` : ''}
+            
+            ${s.telefono ? `<div style="font-size:0.78rem;">Tel: ${s.telefono}</div>` : ''}
+            
+            ${s.observaciones ? `<div style="font-size:0.78rem; color:var(--gray-600); margin-top:4px;">${s.observaciones}</div>` : ''}
+        </div>
+        `).join('');
     }
 
     // Reset form

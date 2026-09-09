@@ -11,7 +11,8 @@
   <script src="js/config.js" defer></script>
   <script src="js/charts.js" defer></script>
   <script src="js/padron.js" defer></script>
-  <script src="js/recorrido.js" defer></script>
+  <!-- <script src="js/recorrido.js" defer></script>-->
+  <script src="js/circuitos.js" defer></script>
   <script src="js/app.js" defer></script>
 
   <!-- NAV -->
@@ -22,7 +23,7 @@
     <div class="nav-tabs" id="navTabs">
       <button class="nav-tab active" onclick="showPage('inicio')">🏠 Inicio</button>
       <button class="nav-tab" onclick="showPage('padron')">👥 Padrón</button>
-      <button class="nav-tab" onclick="showPage('asignar_circuitos')">🗺️ Asignar circuito</button>
+      <button class="nav-tab" onclick="showPage('asignar-circuitos')">🗺️ Asignar circuito</button>
       <!--<button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>-->
       <button class="nav-tab" onclick="showPage('exportar')">📥 Exportar</button>
       <button class="nav-tab" onclick="cerrarSesion()">🚪 Salir</button>
@@ -38,8 +39,13 @@
     <button class="bottomnav-btn" id="bnPadron" onclick="showPage('padron');updateBottomNav('padron')">
       <span class="icon">👥</span>Padrón
     </button>
+    <!--
     <button class="bottomnav-btn" id="bnRecorrido" onclick="showPage('recorrido');updateBottomNav('recorrido')">
       <span class="icon">🗺️</span>Recorrido
+    </button>
+    -->
+    <button class="bottomnav-btn" id="bnAsignarCircuito" onclick="showPage('asignar-circuito');updateBottomNav('asignar-circuito')">
+      <span class="icon">🗺️</span>Asignar Circuito
     </button>
     <button class="bottomnav-btn" id="bnExportar" onclick="showPage('exportar');updateBottomNav('exportar')">
       <span class="icon">📥</span>Exportar
@@ -163,7 +169,7 @@
         </div>
       </div>
     </div>
-
+  </div>
 
 
   <!-- ===================== PAGE: PADRON ===================== -->
@@ -202,17 +208,17 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr>
-              <th>Apellido y Nombre</th>
-              <th>DNI</th>
-              <th>Domicilio</th>
-              <th>Depto.</th>
-              <th>Barrio</th>
-              <th>Circuito</th>
-              <th>Último contacto</th>
-              <th>Org.</th>
-              <th>Acción</th>
-            </tr>
+              <tr>
+                  <th style="width: 20%;">Apellido y Nombre</th>
+                  <th style="width: 10%;">DNI</th>
+                  <th style="width: 16%;">Domicilio</th>
+                  <th style="width: 10%;">Depto.</th>
+                  <th style="width: 12%;">Barrio</th>
+                  <th style="width: 8%;">Circuito</th>
+                  <th style="width: 10%;">Último contacto</th>
+                  <th style="width: 8%;">Org.</th>
+                  <th style="width: 6%;">Acción</th>
+              </tr>
           </thead>
           <tbody id="padronBody"></tbody>
         </table>
@@ -221,6 +227,55 @@
     </div>
   </div>
 
+  <!-- ===================== PAGE: ASIGNAR CIRCUITO ===================== -->
+  <div class="app-page" id="page-asignar-circuitos">
+    <!-- Tabla de Básicas -->
+    <div class="card">
+      
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Básica</th>
+              <th>Comuna</th>
+              <th>Barrio</th>
+              <th>Circuitos Asignados</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tablaBasicasBody"></tbody>
+        </table>
+      </div>
+  
+      <!-- Modal para Asignar Circuitos (oculto por defecto) -->
+      <!-- Modal para Asignar Circuitos -->
+      <div id="modalAsignar" class="modal-overlay">
+          <div class="modal">
+              <div class="modal-header">
+                  <div class="modal-title" id="modalBasicaNombre">Asignar Circuitos</div>
+                  <button class="modal-close" onclick="cerrarModalAsignacion()">×</button>
+              </div>
+              
+              <div class="modal-body">
+                  <div class="modal-section">
+                      <div class="modal-section-title">Circuitos Asignados</div>
+                        <div id="dropdownsContainer" style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+                        </div>
+                        <div id="modalError" style="color: #dc2626; font-size: 0.9rem; font-weight: 500; margin-top: 12px; display: none;">
+                        </div>
+
+                        <input type="hidden" id="modalUsuarioId">
+                  </div>
+                  
+                  <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px;">
+                      <button onclick="cerrarModalAsignacion()" class="btn btn-secondary">Cancelar</button>
+                      <button onclick="guardarAsignacion()" class="btn btn-primary">Guardar</button>
+                  </div>
+              </div>
+          </div>
+      </div>
+    </div>
+  </div>
 
   <!-- ===================== PAGE: EXPORTAR ===================== -->
   <div class="app-page" id="page-exportar">

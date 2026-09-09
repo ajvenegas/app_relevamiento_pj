@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response, RedirectResponse, FileResponse 
 from passlib.context import CryptContext
 from sqlalchemy import func, case, distinct
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload, with_loader_criteria
 
 import models
 from database import engine, SessionLocal
@@ -39,6 +39,7 @@ class SeguimientoInput(BaseModel):
 class SeguimientoResponse(BaseModel):
     id: int
     afiliado_id: Optional[int] = None
+    usuario_id: int
     fecha: Optional[date] = None
     operador: Optional[str] = None
     tipo_contacto: Optional[str] = None
@@ -64,7 +65,7 @@ class AfiliadoResponse(BaseModel):
 
     comuna: Optional[int] = None
     barrio: Optional[str] = None
-    circuito: Optional[str] = None
+    circuito: Optional[int] = None
     domicilio: Optional[str] = None
     piso_dpto: Optional[str] = None
     cp: Optional[str] = None
@@ -74,9 +75,12 @@ class AfiliadoResponse(BaseModel):
     mail: Optional[str] = None
     seguimientos: List[SeguimientoResponse] = []
 
+class AsignacionCircuitos(BaseModel):
+    usuario_id: int
+    circuitos: list[str]
+
     class Config:
         from_attributes = True
-
 
 class GuardarSeguimientoRequest(BaseModel):
     action: Optional[str] = None  # Lo dejamos opcional para que no moleste
@@ -474,7 +478,7 @@ def calcular_ranking_afines(db: Session):
     # Ajustá estos strings a como estén guardados exactamente en tu DB
     organizaciones_afines = ["Cámpora", "PxC", "NEP", "Adherente"]
     
-    resultados = (
+    resultados = (  
         db.query(
             models.Afiliado.comuna,
             func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
@@ -566,6 +570,7 @@ async def login_post(credenciales: LoginRequest, response: Response, db: Session
         value=token,
         httponly=True,
         max_age=3600,
+        secure=False, # Cámbialo a True cuando pases a producción
         samesite="lax"
     )
 
@@ -582,19 +587,35 @@ async def logout_post(response: Response):
 
 @app.get("/afiliados", response_model=List[AfiliadoResponse])
 async def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
-    cons_db = db.query(models.Afiliado).options(joinedload(models.Afiliado.seguimientos))
+    if not usuario: 
+        return RedirectResponse(url="/login")
+        
+    cons_db = db.query(models.Afiliado)
     usuario_db = db.query(models.User).filter(models.User.usuario == usuario["sub"]).first()
 
-    if usuario_db.permiso_comuna == 0:
-        afiliados_db = cons_db.all()
+    # Filtro para que vea solo los seguimientos que cargó    
+    if usuario_db.es_basica:
+        cons_db = cons_db.options(
+            selectinload(models.Afiliado.seguimientos),
+            with_loader_criteria(
+                models.Seguimiento, 
+                models.Seguimiento.usuario_id == usuario_db.id
+            )
+        )
     else:
+        # Los administradores y encargados de comuna cargan TODOS los seguimientos
+        cons_db = cons_db.options(selectinload(models.Afiliado.seguimientos))
+
+    # 3. Filtros sobre qué AFILIADOS puede ver
+    if usuario_db.permiso_comuna != 0:
         cons_db = cons_db.filter(models.Afiliado.comuna == str(usuario_db.permiso_comuna))
-        lista_circuitos = [c.circuito for c in usuario_db.permiso_circuitos]
+        
+        if usuario_db.es_basica:
+            lista_circuitos = [c.circuito for c in usuario_db.permiso_circuitos]
+            if len(lista_circuitos) > 0:
+                cons_db = cons_db.filter(models.Afiliado.circuito.in_(lista_circuitos))
 
-        if len(lista_circuitos) > 0:
-            cons_db = cons_db.filter(models.Afiliado.circuito.in_(lista_circuitos))
-
-        afiliados_db = cons_db.all()
+    afiliados_db = cons_db.all()
 
     return afiliados_db
 
@@ -615,21 +636,28 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
     if not afiliado_db:
         raise HTTPException(status_code=404, detail="Afiliado no encontrado en la base de datos.")
 
+    # Busco el último seguimiento del afiliado en la db
     ultimo_seg_db = db.query(models.Seguimiento)\
         .filter(models.Seguimiento.afiliado_id == afiliado_db.id)\
         .order_by(models.Seguimiento.id.desc())\
         .first()
-        
+
+    # Obtengo la fecha del último seguimiento
     fecha_anterior = ultimo_seg_db.fecha if ultimo_seg_db else None
 
+    # Si puedo la parseo
     try:
         fecha_obj = datetime.strptime(request.seguimiento.fecha, "%d/%m/%Y").date()
     except ValueError:
         # Por si el frontend llega a mandar una fecha mal formateada
         raise HTTPException(status_code=422, detail="El formato de fecha debe ser DD/MM/AAAA")
 
+    # Busco el ID del usuario que lo cargó
+    usuario_db = db.query(models.User).filter(models.User.usuario == usuario["sub"]).first()
+
     nuevo_seguimiento = models.Seguimiento(
         afiliado_id = afiliado_db.id,
+        usuario_id = usuario_db.id,
         fecha = fecha_obj,
         operador = request.seguimiento.operador,
         tipo_contacto = request.seguimiento.tipo,
@@ -735,6 +763,55 @@ async def estadisticas_admin_get(db: Session = Depends(get_db)):    # TODO: agre
         "grafico_referencia_politica": grafico_referencia_politica,
         "grafico_ranking_afines": grafico_ranking_afines
     }
+
+@app.get("/basicas_circuitos")
+def basicas_circuitos_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
+    permiso_comuna = int(usuario.get('permiso_comuna'))
+    es_basica = bool(usuario.get('es_basica'))
+
+
+    # Unimos Basica con User a través del nombre de usuario
+    query = db.query(models.Basica, models.User).join(
+        models.User, models.Basica.nombre_de_usuario == models.User.usuario
+    ).filter(models.User.es_basica == True)
+
+    if permiso_comuna != 0 and not es_basica:
+        query = query.filter(models.Basica.comuna == permiso_comuna)
+
+    query = query.all()
+
+    resultado = []
+    for basica, user in query:
+        circuitos = [c.circuito for c in user.permiso_circuitos]
+        resultado.append({
+            "basica_id": basica.id,
+            "nombre": basica.nombre,
+            "barrio": basica.barrio,
+            "comuna": basica.comuna,
+            "usuario_id": user.id,
+            "circuitos": circuitos
+        })
+    return resultado
+
+
+@app.post("/basicas_circuitos")
+def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db)):
+    # 1. Borrar asignaciones anteriores
+    db.query(models.CircuitoPermitido).filter(
+        models.CircuitoPermitido.usuario_id == data.usuario_id
+    ).delete()
+    
+    # 2. Insertar las nuevas
+    nuevos_circuitos = [
+        models.CircuitoPermitido(usuario_id=data.usuario_id, circuito=c) 
+        for c in data.circuitos
+    ]
+    
+    if nuevos_circuitos:
+        db.add_all(nuevos_circuitos)
+        
+    db.commit()
+    return {"status": "ok", "message": "Circuitos actualizados"}
 
 app.mount("/css", StaticFiles(directory="static/css"), name="css")
 app.mount("/js", StaticFiles(directory="static/js"), name="js")

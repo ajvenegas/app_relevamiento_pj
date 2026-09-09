@@ -830,7 +830,7 @@ tbody td {
 
     /* TABLA PADRÓN — en móvil se convierte en tarjetas */
     .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    table { font-size: 0.78rem; }
+    table { font-size: 0.78rem; table-layout: fixed;}
     table th, table td { padding: 6px 8px; white-space: nowrap; }
 
     /* MODAL — ocupa toda la pantalla en móvil */

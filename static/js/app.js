@@ -1,15 +1,41 @@
 function showPage(name) {
+    // 1. Limpiamos clases activas
     document.querySelectorAll('.app-page').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
-    document.getElementById('page-' + name).classList.add('active');
+    
+    
+    // 2. Activamos el contenedor
+    const targetPage = document.getElementById('page-' + name);
+    if (targetPage) targetPage.classList.add('active');
+    
+    // 3. Activamos la pestaña
     const tabs = document.querySelectorAll('.nav-tab');
-    tabs.forEach(t => { if (t.textContent.toLowerCase().includes(name.slice(0, 4))) t.classList.add('active'); });
-    if (name === 'inicio') renderInicio();
-    if (name == 'asignar_circuitos') renderAsignarCircuito();
-    if (name === 'padron') renderPadron();
-    if (name === 'recorrido') initRecorrido();
+    tabs.forEach(t => { 
+        if (t.textContent.toLowerCase().includes(name.slice(0, 4))) {
+            t.classList.add('active'); 
+        }
+    });
+    
+    // 4. Ejecución segura (Sin depender de la URL)
+    if (name === 'inicio') {
+        renderInicio(); 
+        // Si la tabla del padrón fue movida al Inicio (vista básica), la renderizamos
+        const tablaEnInicio = document.getElementById('page-inicio')?.querySelector('#padronBodyInicio');
+        if (tablaEnInicio) {
+            renderPadron();
+        }
+    }
+    
+    if (name === 'asignar-circuitos') renderAsignarCircuito();
+    if (name === 'padron') renderPadron(); 
+    if (name === 'recorrido') initRecorrido();   
     if (name === 'mapa') renderMapa();
-    document.getElementById('navTabs').classList.remove('open');
+    
+    // 5. Menú móvil
+    const navTabsContainer = document.getElementById('navTabs');
+    if (navTabsContainer) {
+        navTabsContainer.classList.remove('open');
+    }
 }
 
 function toggleMobileNav() {
@@ -94,85 +120,106 @@ async function cargarDatos() {
     }
 
     try {
-    const res  = await fetch('/afiliados');
-    if(!res.ok){
-        throw new Error('Error de red o sesión expirada.')
-    }
-
-    const data = await res.json();
-
-    console.log("Datos crudos:", data)
-
-    PADRON = data.map((afiliado, index) => {
-        const listaSeguimientos = afiliado.seguimientos || [];
-        const ultimoSeguimiento = listaSeguimientos.length > 0 ? listaSeguimientos[listaSeguimientos.length - 1] : null; 
-        const obj = {
-            id:             afiliado.id || index + 1,
-            apellido:       afiliado.apellido || '—',
-            nombre:         afiliado.nombre || '—',
-            dni:            afiliado.dni || '—',
-            barrio:         afiliado.barrio || '—',
-            circuito:       afiliado.circuito || '—',
-            comuna:         afiliado.comuna || '—',
-            domicilio:      afiliado.domicilio || '—',
-            telefono:       afiliado.telefono || '—',
-            telalt:         afiliado.telalt || '—',
-            mail:           afiliado.mail || '—',
-            nacimiento:     afiliado.nacimiento || '—',
-            genero:         afiliado.genero || '—',
-            profesion:      afiliado.profesion || '—',
-            afiliacion:     afiliado.fecha_afiliacion || '—',
+        const res = await fetch('/afiliados', {
+            method: 'GET',
+            credentials: 'same-origin', // Obligatorio para adjuntar la cookie
+            cache: 'no-store'
+        })
+        
+        if(!res.ok){
+            throw new Error('Error de red o sesión expirada.')
+        }
+    
+        const data = await res.json();
+        PADRON = data.map((afiliado, index) => {
+            const listaSeguimientos = afiliado.seguimientos || [];
+            const ultimoSeguimiento = listaSeguimientos.length > 0 ? listaSeguimientos[listaSeguimientos.length - 1] : null; 
             
-            organizacion:   ultimoSeguimiento?.organizacion_observada || '—',
-            observaciones:  ultimoSeguimiento?.observaciones || '—',
-            quiereCarnet:   ultimoSeguimiento?.quiere_carnet_actualizado || '—',
-            operador:       ultimoSeguimiento?.operador || '—',
-            fechaCarga:     ultimoSeguimiento?.fecha || '—',
-            tipoContacto:   ultimoSeguimiento?.tipo_contacto || '—',
-            
-            pisoDpto:       afiliado.piso_dpto || '—',
-            cp:             afiliado.cp || '—',
-            
-            ultimoContacto: ultimoSeguimiento?.fecha || null,
-            ultimoTipo:     ultimoSeguimiento?.tipo_contacto || null,
-            ultimoOperador: ultimoSeguimiento?.operador || null,
-            seguimientos:   listaSeguimientos.map(s => ({
-                fecha:         s.fechaCarga    || '',
-                operador:      s.operador      || '',
-                tipo:          s.tipoContacto  || '',
-                organizacion:  s.organizacion  || '',
-                carnet:        s.quiereCarnet  || '',
-                telefono:      s.telefono      || '',
-                observaciones: s.observaciones || ''
-            }))
-        };
-        return obj;
+            return {
+                id:             afiliado.id || index + 1,
+                apellido:       afiliado.apellido || '—',
+                nombre:         afiliado.nombre || '—',
+                dni:            afiliado.dni || '—',
+                barrio:         afiliado.barrio || '—',
+                circuito:       afiliado.circuito || '—',
+                comuna:         afiliado.comuna || '—',
+                domicilio:      afiliado.domicilio || '—',
+                telefono:       afiliado.telefono || '—',
+                telalt:         afiliado.telalt || '—',
+                mail:           afiliado.mail || '—',
+                nacimiento:     afiliado.nacimiento || '—',
+                genero:         afiliado.genero || '—',
+                profesion:      afiliado.profesion || '—',
+                afiliacion:     afiliado.fecha_afiliacion || '—',
+                
+                organizacion:   ultimoSeguimiento?.organizacion_observada || '—',
+                observaciones:  ultimoSeguimiento?.observaciones || '—',
+                quiereCarnet:   ultimoSeguimiento?.quiere_carnet_actualizado || '—',
+                operador:       ultimoSeguimiento?.operador || '—',
+                fechaCarga:     ultimoSeguimiento?.fecha || '—',
+                tipoContacto:   ultimoSeguimiento?.tipo_contacto || '—',
+                
+                pisoDpto:       afiliado.piso_dpto || '—',
+                cp:             afiliado.cp || '—',
+                
+                ultimoContacto: ultimoSeguimiento?.fecha || null,
+                ultimoTipo:     ultimoSeguimiento?.tipo_contacto || null,
+                ultimoOperador: ultimoSeguimiento?.operador || null,
+                
+                // AQUÍ ESTABA EL ERROR PRINCIPAL: Mapeo de la lista interna
+                seguimientos:   listaSeguimientos.map(s => ({
+                    fecha:         s.fecha || '',                     // Antes leías s.fechaCarga
+                    operador:      s.operador || '',
+                    tipo:          s.tipo_contacto || '',             // Antes leías s.tipoContacto
+                    organizacion:  s.organizacion_observada || '',    // Antes leías s.organizacion
+                    carnet:        s.quiere_carnet_actualizado || '', // Antes leías s.quiereCarnet
+                    telefono:      s.telefono_actualizado || '',      // Antes leías s.telefono
+                    observaciones: s.observaciones || ''
+                }))
+            };
         });
 
-    const ol = document.getElementById('loadingOverlay');
-    if (ol) ol.remove();
-    initApp();
+        const ol = document.getElementById('loadingOverlay');
+        if (ol) ol.remove();
+        initApp();
 
     } catch(error) {
-    console.error('Error cargando la base de datos:', error);
-    const ol = document.getElementById('loadingOverlay');
-    if (ol) {
-        ol.innerHTML = '<div style="text-align:center;padding:32px;">' +
-        '<div style="font-size:1.1rem;font-weight:600;margin-bottom:8px;">Error al cargar la base de datos</div>' +
-        '<div style="font-size:0.85rem;margin-bottom:20px;">' + error.message + '</div>' +
-        '<button onclick="location.reload()" style="background:white;color:#0077B6;border:none;padding:10px 24px;border-radius:8px;font-weight:600;cursor:pointer;">Reintentar</button>' +
-        '</div>';
-    }
+        console.error('Error cargando la base de datos:', error);
+        const ol = document.getElementById('loadingOverlay');
+        if (ol) {
+            ol.innerHTML = '<div style="text-align:center;padding:32px;">' +
+            '<div style="font-size:1.1rem;font-weight:600;margin-bottom:8px;">Error al cargar la base de datos</div>' +
+            '<div style="font-size:0.85rem;margin-bottom:20px;">' + error.message + '</div>' +
+            '<button onclick="location.reload()" style="background:white;color:#0077B6;border:none;padding:10px 24px;border-radius:8px;font-weight:600;cursor:pointer;">Reintentar</button>' +
+            '</div>';
+        }
     }
 
-    const resUser = await fetch('/me', {cache: 'no-store'});
-    if(resUser.ok){
-        const userData = await resUser.json()
-        const texto_en_pantalla = userData.comuna === 0 ? 'Partido Justicialista · CABA' : 'Partido Justicialista · Comuna ' + userData.comuna;
 
-        const elemTitulo = document.getElementById('titulo-comuna');
-        if(elemTitulo){
-            elemTitulo.textContent = texto_en_pantalla;
+    try {
+        const resUser = await fetch('/me', {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        if(resUser.ok){
+            const userData = await resUser.json()
+            const texto_en_pantalla = userData.comuna === 0 ? 'Partido Justicialista · CABA' : 'Partido Justicialista · Comuna ' + userData.comuna;
+    
+            const elemTitulo = document.getElementById('titulo-comuna');
+            if(elemTitulo){
+                elemTitulo.textContent = texto_en_pantalla;
+            }
+        }
+    } catch (error) {
+        console.error('Error cargando la base de datos:', error);
+        const ol = document.getElementById('loadingOverlay');
+        if (ol) {
+            ol.innerHTML = '<div style="text-align:center;padding:32px;">' +
+            '<div style="font-size:1.1rem;font-weight:600;margin-bottom:8px;">Error al cargar la base de datos</div>' +
+            '<div style="font-size:0.85rem;margin-bottom:20px;">' + error.message + '</div>' +
+            '<button onclick="location.reload()" style="background:white;color:#0077B6;border:none;padding:10px 24px;border-radius:8px;font-weight:600;cursor:pointer;">Reintentar</button>' +
+            '</div>';
         }
     }
 }
@@ -196,9 +243,17 @@ async function cerrarSesion(){
     }
 }
 
-// Arranque
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', cargarDatos);
-} else {
+
+function iniciarAppCorrectamente() {
+    // Si la URL es la de login, detenemos la ejecución de cargarDatos
+    if (window.location.pathname.includes('login')) {
+        return; 
+    }
     cargarDatos();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', iniciarAppCorrectamente);
+} else {
+    iniciarAppCorrectamente();
 }

@@ -21,7 +21,6 @@
     </div>
     <div class="nav-tabs" id="navTabs">
       <button class="nav-tab active" onclick="showPage('inicio')">🏠 Inicio</button>
-      <button class="nav-tab" onclick="showPage('padron')">👥 Padrón</button>
       <button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>
       <button class="nav-tab" onclick="showPage('exportar')">📥 Exportar</button>
       <button class="nav-tab" onclick="cerrarSesion()">🚪 Salir</button>
@@ -34,9 +33,6 @@
     <button class="bottomnav-btn active" id="bnInicio" onclick="showPage('inicio');updateBottomNav('inicio')">
       <span class="icon">🏠</span>Inicio
     </button>
-    <button class="bottomnav-btn" id="bnPadron" onclick="showPage('padron');updateBottomNav('padron')">
-      <span class="icon">👥</span>Padrón
-    </button>
     <button class="bottomnav-btn" id="bnRecorrido" onclick="showPage('recorrido');updateBottomNav('recorrido')">
       <span class="icon">🗺️</span>Recorrido
     </button>
@@ -48,9 +44,6 @@
   <!-- ===================== PAGE: INICIO ===================== -->
   <div class="app-page active" id="page-inicio">
 
-    <!-- ACCESO RÁPIDO -->
-
-
     <!-- HERO CON STATS -->
     <div class="hero">
       <div class="hero-title">Sistema de Relevamiento Territorial</div>
@@ -58,128 +51,7 @@
       <div class="stats-grid" id="heroStats"></div>
     </div>
 
-    <!-- TABS -->
-  <div class="tabs-container">
-    <button class="tab-btn active" onclick="cambiarTab('padron', event)">1. Padrón de la comuna</button>
-    <button class="tab-btn" onclick="cambiarTab('gestion', event)">2. Gestión de contacto</button>
-  </div>
-
-  <!-- TAB ESTADÍSTICAS DE PADRÓN DE LA COMUNA -->
-  <div id="tab-padron" class="tab-content active">
-    <div class="charts-row">
-    <!-- Contenedor 1: Padrón (Visible por defecto) -->
-      <div class="grafico-card">
-        <div class="grafico-header">
-          <h3>AFILIADOS POR GRUPO ETARIO</h3>
-          <span class="grafico-sub">Cinco grupos separados por sexo</span>
-        </div>
-      
-        <div class="grafico-kpis">
-          <div class="kpi-box">
-              <div class="kpi-label">
-                  <span class="color-dot verde"></span> Total mujeres
-              </div>
-              <div class="kpi-value" id="total-mujeres">0</div>
-          </div>
-          <div class="kpi-box">
-            <div class="kpi-label">
-                <span class="color-dot violeta"></span> Total varones
-            </div>
-            <div class="kpi-value" id="total-varones">0</div>
-          </div>
-        </div>
-
-        <div class="grafico-container" style="position: relative; width: 100%; max-width: 600px; margin: 0 auto;">
-            <canvas id="graficoEdades"></canvas>
-        </div>
-      </div>
-
-      <div class="grafico-card">
-        <div class="grafico-header">
-          <h3>DISTRIBUCIÓN POR CIRCUITO</h3>
-          <span class="grafico-sub">Cantidad de afiliados por circuito electoral</span>
-        </div>
-
-        <div class="grafico-container" style="position: relative; width: 100%; max-width: 600px; margin: 0 auto; height: 350px;">
-          <canvas id="graficoCircuitos"></canvas>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- TAB DE GESTIÓN DE CONTACTO -->
-  <div id="tab-gestion" class="tab-content" style="display: none;">
-    <div class="charts-row">
-      <div class="grafico-card">
-        <div class="grafico-header">
-          <h3>ESTADO DEL CONTACTO</h3>
-          <span class="grafico-sub" id="sub-estado">Cargando...</span>
-        </div>
-        <div class="grafico-container" style="position: relative; width: 100%; height: 200px;">
-          <canvas id="graficoEstado"></canvas>
-        </div>
-      </div>
-
-      <div class="grafico-card">
-        <div class="grafico-header">
-          <h3>RECEPCIÓN DEL CONTACTO</h3>
-          <span class="grafico-sub" id="sub-recepcion">Cargando...</span>
-        </div>
-        <div class="grafico-container" style="position: relative; width: 100%; height: 250px;">
-          <canvas id="graficoRecepcion"></canvas>
-        </div>
-      </div>
-    </div>
-
-    <div class="grafico-card" style="width: 100%;">
-    <div class="grafico-header">
-      <h3>NO RESPONDIÓ Y RECEPCIÓN BUENA, POR EDAD Y SEXO</h3>
-      <span class="grafico-sub" id="sub-tabla-cruzada">Cargando...</span>
-    </div>
-    <table class="tabla-gestion" style="width: 100%; text-align: center; border-collapse: collapse; margin-top: 20px;">
-      <thead>
-        <tr style="border-bottom: 2px solid var(--gray-200);">
-          <th rowspan="2" style="text-align: center;">Rango etario</th>
-          <th colspan="3" style="color: #ed7d31; text-align: center;">No respondió</th>
-          <th colspan="3" style="color: #5b9bd5; text-align: center;">Recepción buena</th>
-        </tr>
-        <tr style="border-bottom: 1px solid var(--gray-200); font-weight: normal; color: var(--gray-600);">
-          <th style="text-align: center;">Mujeres</th><th style="text-align: center;">Varones</th><th style="text-align: center; font-weight: bold; color: black;">Total</th>
-          <th style="text-align: center;">Mujeres</th><th style="text-align: center;">Varones</th><th style="text-align: center; font-weight: bold; color: black;">Total</th>
-        </tr>
-      </thead>
-      <tbody id="tablaCruzadaBody"></tbody>
-      <tfoot id="tablaCruzadaFoot" style="font-weight: bold; border-top: 1px solid black;"></tfoot>
-    </table>
-    </div>
-
-    <div class="grafico-card" style="width: 100%; margin-top: 20px;">
-      <div class="grafico-header">
-        <h3>REFERENCIA POLÍTICA / ORGANIZACIÓN</h3>
-        <span class="grafico-sub">Apilado por circuito</span>
-      </div>
-      <div class="grafico-container" style="position: relative; width: 100%; height: 350px;">
-        <canvas id="graficoReferencia"></canvas>
-      </div>
-    </div>
-  </div>
-
-    
-
-    <!-- Cards originales mantenidas para compatibilidad (ocultas, usadas por otras funciones) -->
-    <div style="display:none">
-      <div id="contactTypeStats"></div>
-      <div id="orgStats"></div>
-      <div id="carnetStats"></div>
-      <div id="circuitoCoverage"></div>
-    </div>
-  </div>
-
-
-
-  <!-- ===================== PAGE: PADRON ===================== -->
-  <div class="app-page" id="page-padron">
-    <div class="card">
+    <div class="card", style="margin-top: 20px;">
       <div
         style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
         <div class="card-title" style="margin:0">👥 Padrón de Afiliados</div>
@@ -188,7 +60,7 @@
       </div>
       <div class="filters-bar" id="padronFilters">
         <input class="filter-input" id="searchInput" placeholder="🔍 Apellido, nombre o DNI..."
-          oninput="filterPadron()">
+          oninput="filterPadron()"O a>
         <select class="filter-select" id="filtOrganizacion" onchange="filterPadron()">
           <option value="">Todas las organizaciones</option>
         </select>
@@ -214,15 +86,15 @@
         <table>
           <thead>
             <tr>
-              <th>Apellido y Nombre</th>
-              <th>DNI</th>
-              <th>Domicilio</th>
-              <th>Depto.</th>
-              <th>Barrio</th>
-              <th>Circuito</th>
-              <th>Último contacto</th>
-              <th>Org.</th>
-              <th>Acción</th>
+              <th style="width: 20%;">Apellido y Nombre</th>
+              <th style="width: 10%;">DNI</th>
+              <th style="width: 16%;">Domicilio</th>
+              <th style="width: 10%;">Depto.</th>
+              <th style="width: 12%;">Barrio</th>
+              <th style="width: 8%;">Circuito</th>
+              <th style="width: 10%;">Último contacto</th>
+              <th style="width: 8%;">Org.</th>
+              <th style="width: 6%;">Acción</th>
             </tr>
           </thead>
           <tbody id="padronBody"></tbody>
@@ -231,7 +103,6 @@
       <div class="pagination" id="padronPagination"></div>
     </div>
   </div>
-
 
   <!-- ===================== PAGE: EXPORTAR ===================== -->
   <div class="app-page" id="page-exportar">

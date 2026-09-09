@@ -9,7 +9,11 @@ async function renderInicio() {
     const s = getStats();
 
     try {
-        const stats_res = await fetch('/kpis', {cache: 'no-store'});
+        const stats_res = await fetch('/kpis', {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
         if(stats_res.ok){
             const stats_data = await stats_res.json();
             
@@ -41,11 +45,14 @@ async function renderInicio() {
         if (me_res.ok){
             const me_data = await me_res.json();
             if (me_data.comuna == 0) {
-                // Admin
+                // Si soy admin dibujo los gráficos de admin
                 dibujarGraficosAdmin();
             } else if (me_data.comuna != 0 && me_data.es_basica == false) {
-                // Comuna
+                // Si soy comuna dibujo los gráficos de comuna
                 dibujarGraficosComuna();   
+            } else {
+                // Si soy básica dibujo el padrón
+                renderPadron();
             }
         }
     } catch (error) {
@@ -55,7 +62,11 @@ async function renderInicio() {
 
 async function dibujarGraficosAdmin(){
     try {
-        const stats_res = await fetch('/estadisticas_admin', {cache: 'no-store'});
+        const stats_res = await fetch('/estadisticas_admin', {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
         if (stats_res.ok){
             
             const stats_data = await stats_res.json();
@@ -74,7 +85,11 @@ async function dibujarGraficosAdmin(){
 
 async function dibujarGraficosComuna(){
     try {
-        const stats_res = await fetch('/estadisticas_comuna', {cache: 'no-store'});
+        const stats_res = await fetch('/estadisticas_comuna', {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
         if (stats_res.ok){
             const stats_data = await stats_res.json();
             console.log(stats_data.grafico_edades);

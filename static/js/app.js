@@ -166,15 +166,21 @@ async function cargarDatos() {
                 ultimoTipo:     ultimoSeguimiento?.tipo_contacto || null,
                 ultimoOperador: ultimoSeguimiento?.operador || null,
                 
-                // AQUÍ ESTABA EL ERROR PRINCIPAL: Mapeo de la lista interna
                 seguimientos:   listaSeguimientos.map(s => ({
-                    fecha:         s.fecha || '',                     // Antes leías s.fechaCarga
-                    operador:      s.operador || '',
-                    tipo:          s.tipo_contacto || '',             // Antes leías s.tipoContacto
-                    organizacion:  s.organizacion_observada || '',    // Antes leías s.organizacion
-                    carnet:        s.quiere_carnet_actualizado || '', // Antes leías s.quiereCarnet
-                    telefono:      s.telefono_actualizado || '',      // Antes leías s.telefono
-                    observaciones: s.observaciones || ''
+                    fecha:                      s.fecha || '',                     // Antes leías s.fechaCarga
+                    operador:                   s.quien_cargo || '',
+                    tipo:                       s.resultado_contacto || '',  // Antes leías s.tipoContacto
+                    carnet:                     s.estado_carnet || '', // Antes leías s.quiereCarnet
+                    organizacion:               s.organizacion || '',    // Antes leías s.organizacion
+                    vinculo:                    s.vinculo || '',
+                    referencia_gremial:         s.referencia_gremial || '',
+                    quien_atendio:              s.quien_atendio || '',
+                    certificador_afiliacion:    s.certificador_afiliacion || '',
+                    requiere_seguimiento:       s.requiere_seguimiento || '',
+                    telefono:                   s.telefono || '',      // Antes leías s.telefono
+                    telefono_alt:               s.telefono_alt || '',
+                    mail:                       s.mail || '',
+                    observaciones:              s.observaciones || ''
                 }))
             };
         });

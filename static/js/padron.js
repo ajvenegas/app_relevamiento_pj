@@ -68,29 +68,42 @@ async function renderPadron() {
 
     document.getElementById('padronInfo').textContent = `Mostrando ${start + 1}–${end} de ${total} afiliados`;
 
-    const tipoBadge = {
-    'NO RESPONDIÓ PERO DEJAMOS LA CARTA': 'badge-yellow',
-    'PUDIMOS CONTACTAR (MALA RECEPCIÓN)': 'badge-red',
-    'PUDIMOS CONTACTAR (BUENA RECEPCIÓN)': 'badge-green',
-    'NO VIVE MÁS ACÁ': 'badge-gray',
-    'ENTREGAMOS CARNET': 'badge-blue'
+const tipoBadge = {
+        'Contactado – buena recepción': 'badge-green',
+        'Contactado – mala recepción': 'badge-yellow',
+        'No respondió – dejamos carta': 'badge-blue',
+        'No respondió – no dejamos nada': 'badge-gray',
+        'No vive más ahí / se mudó': 'badge-red',
+        'Dirección incorrecta / no ubicado': 'badge-red',
+        'Fallecido/a': 'badge-red', 
+        'No está afiliado (según la persona)': 'badge-red',
+        'Se desafilió / pidió baja': 'badge-red'
     };
+    
     const tipoShort = {
-    'NO RESPONDIÓ PERO DEJAMOS LA CARTA': 'No respondió',
-    'PUDIMOS CONTACTAR (MALA RECEPCIÓN)': 'Mala rec.',
-    'PUDIMOS CONTACTAR (BUENA RECEPCIÓN)': 'Buena rec.',
-    'NO VIVE MÁS ACÁ': 'No vive acá',
-    'ENTREGAMOS CARNET': 'Carnet ✓'
+        'Contactado – buena recepción': 'Buena rec.',
+        'Contactado – mala recepción': 'Mala rec.',
+        'No respondió – dejamos carta': 'Dejamos carta',
+        'No respondió – no dejamos nada': 'No respondió',
+        'No vive más ahí / se mudó': 'Se mudó',
+        'Dirección incorrecta / no ubicado': 'Dir. incorrecta',
+        'Fallecido/a': 'Fallecido',
+        'No está afiliado (según la persona)': 'No afiliado',
+        'Se desafilió / pidió baja': 'Baja'
     };
 
     let html = '';
-    slice.forEach(a => {
-        try{
-            const lastSeg = a.seguimientos.length > 0 ? a.seguimientos[a.seguimientos.length - 1] : null;
-            // Fíjate que ahora dice lastSeg.tipo_contacto en vez de lastSeg.tipo
-            const badge = lastSeg 
-            ? `<span class="badge ${tipoBadge[lastSeg.tipo] || 'badge-gray'}">${tipoShort[lastSeg.tipo] || lastSeg.tipo}</span>` 
-            : '<span class="badge badge-gray">Sin contacto</span>';
+    
+    slice.forEach((a, index) => {
+        try {
+            const lastSeg = (a.seguimientos && a.seguimientos.length > 0) ? a.seguimientos[a.seguimientos.length - 1] : null;
+            
+            // Leemos resultado_contacto en lugar del viejo .tipo
+            const resContacto = lastSeg ? (lastSeg.resultado_contacto || lastSeg.tipo) : null;
+            
+            const badge = resContacto 
+                ? `<span class="badge ${tipoBadge[resContacto] || 'badge-gray'}">${tipoShort[resContacto] || resContacto}</span>` 
+                : '<span class="badge badge-gray">Sin contacto</span>';
             const orgBadge = a.organizacion ? `<span class="badge badge-purple" title="${a.organizacion}">${a.organizacion.split(' ')[0]}</span>` : '—';
             html += `<tr>
             <td style="cursor:pointer; font-weight:600;" onclick="openModal(${a.id})">${a.apellido}, ${a.nombre}</td>
@@ -151,24 +164,40 @@ function formatearFecha(fechaStr) {
     return fechaStr;
 }
 
-function openModal(id) {
+function openModal(id){
     const a = PADRON.find(x => x.id === id);
     if (!a) return;
     selectedAfiliadoId = id;
 
+    const hist = a.seguimientos || [];
+    const lastSeg = hist.length > 0 ? hist[hist.length - 1] : null;
+
+    // Lógica de prioridad: Si hay dato en el último seguimiento, lo usamos. Si no, usamos el del padrón.
+    const telEfectivo = (lastSeg && lastSeg.telefono) 
+        ? `<span style="color:var(--primary-color); font-weight:600;">${lastSeg.telefono} 🔄</span>` 
+        : (a.telefono || '—');
+    
+    const orgEfectiva = (lastSeg && lastSeg.organizacion) ? lastSeg.organizacion : (a.organizacion || '—');
+    const vinculoEfectivo = (lastSeg && lastSeg.vinculo) ? lastSeg.vinculo : '—';
+    const gremioEfectivo = (lastSeg && lastSeg.referencia_gremial) ? lastSeg.referencia_gremial : '—';
+
+    // 1. Llenar datos fijos y dinámicos
     document.getElementById('modalNombre').textContent = `${a.apellido}, ${a.nombre}`;
     document.getElementById('mDNI').textContent = a.dni;
-    document.getElementById('mMail').textContent = a.mail || '—';
+    document.getElementById('mMail').textContent = (lastSeg && lastSeg.mail) ? lastSeg.mail : (a.mail || '—');
     document.getElementById('mDomicilio').textContent = a.domicilio;
     document.getElementById('mPisoDepto').textContent = a.pisoDpto ||  '—';
     document.getElementById('mBarrio').textContent = a.barrio;
     document.getElementById('mCircuito').textContent = `${a.circuito} — Comuna ${a.comuna}`;
-    document.getElementById('mTelefono').textContent = a.telefono || '—';
     document.getElementById('mNacimiento').textContent = formatearFecha(a.nacimiento);
-    document.getElementById('mOrgPadron').textContent = a.organizacion || '—';
+    
+    // Inyectamos los datos dinámicos
+    document.getElementById('mTelefono').innerHTML = telEfectivo;
+    document.getElementById('mOrgPadron').textContent = orgEfectiva;
+    document.getElementById('mVinculoPadron').textContent = vinculoEfectivo;
+    document.getElementById('mGremioPadron').textContent = gremioEfectivo;
 
-    // Historial
-    const hist = a.seguimientos;
+    // 2. Llenar el Historial agregando Gremio y Vínculo
     if (hist.length === 0) {
         document.getElementById('modalHistorial').innerHTML = '<p style="color:var(--gray-400); font-size:0.85rem;">Sin seguimientos registrados.</p>';
     } else {
@@ -176,26 +205,36 @@ function openModal(id) {
         <div class="historial-item">
             <div class="historial-meta">
                 <span>📅 ${formatearFecha(s.fecha)}</span>
-                <span>👤 ${s.operador}</span>
+                <span>👤 ${s.quien_cargo || s.operador || '—'}</span>
             </div>
             
-            <div style="font-weight:600; margin-bottom:3px;">${s.tipo}</div>
+            <div style="font-weight:600; margin-bottom:3px;">${s.resultado_contacto || s.tipo || '—'}</div>
             
-            ${s.carnet ? `<div style="font-size:0.78rem;">Carnet: ${s.carnet}</div>` : ''}
-            
-            ${s.telefono ? `<div style="font-size:0.78rem;">Tel: ${s.telefono}</div>` : ''}
-            
+            ${s.estado_carnet ? `<div style="font-size:0.78rem;">Carnet: ${s.estado_carnet}</div>` : ''}
+            ${s.organizacion ? `<div style="font-size:0.78rem;">Org: ${s.organizacion} ${s.vinculo ? `(${s.vinculo})` : ''}</div>` : ''}
+            ${s.referencia_gremial ? `<div style="font-size:0.78rem;">Gremio: ${s.referencia_gremial}</div>` : ''}
+            ${s.telefono ? `<div style="font-size:0.78rem;">Tel actualizado: ${s.telefono}</div>` : ''}
             ${s.observaciones ? `<div style="font-size:0.78rem; color:var(--gray-600); margin-top:4px;">${s.observaciones}</div>` : ''}
         </div>
         `).join('');
     }
 
-    // Reset form
-    ['mOperador', 'mTelefonoNew', 'mObservaciones'].forEach(id => document.getElementById(id).value = '');
-    document.getElementById('mTipoContacto').value = '';
+    // 3. Resetear todos los campos del nuevo formulario
+    document.getElementById('mOperador').value = '';
+    document.getElementById('mResultadoContacto').value = '';
+    document.getElementById('mQuienAtendio').value = '';
     document.getElementById('mOrganizacion').value = '';
-    document.getElementById('mCarnet').value = '';
+    document.getElementById('mVinculo').value = '';
+    document.getElementById('mReferenciaGremial').value = '';
+    document.getElementById('mEstadoCarnet').value = '';
+    document.getElementById('mCertificador').value = '';
+    document.getElementById('mRequiereSeguimiento').value = 'NO';
+    document.getElementById('mTelefonoNew').value = '';
+    document.getElementById('mTelefonoAlt').value = '';
+    document.getElementById('mMailNew').value = '';
+    document.getElementById('mObservaciones').value = '';
 
+    // 4. Abrir Modal
     document.getElementById('modalOverlay').classList.add('open');
 }
 
@@ -209,60 +248,70 @@ function closeModalIfOutside(e) {
 }
 
 async function guardarSeguimientoModal() {
-    if (!selectedAfiliadoId) return;
-    const operador = document.getElementById('mOperador').value.trim();
-    const tipo     = document.getElementById('mTipoContacto').value;
-    if (!operador || !tipo) {
-    alert('Por favor completá el nombre del compañero/a y el tipo de contacto.');
-    return;
-    }
-    const a      = PADRON.find(x => x.id === selectedAfiliadoId);
-    const tel    = document.getElementById('mTelefonoNew').value.trim();
-    const org    = document.getElementById('mOrganizacion').value;
-    const carnet = document.getElementById('mCarnet').value;
-    const obs    = document.getElementById('mObservaciones').value.trim();
-    const fecha  = fmtDate(new Date());
+    const dni = document.getElementById('mDNI').textContent;
+    const quienCargo = document.getElementById('mOperador').value.trim();
+    const resultadoContacto = document.getElementById('mResultadoContacto').value;
 
-    const seg = { fecha, operador, tipo, organizacion: org, carnet, telefono: tel, observaciones: obs };
+    if (!quienCargo || !resultadoContacto) {
+        alert("Por favor completá quién carga y el resultado del contacto.");
+        return;
+    }
+
+    // 1. Capturamos el botón y lo deshabilitamos
+    const btnGuardar = document.querySelector('#modalAfiliado .btn-primary');
+    const textoOriginal = btnGuardar.textContent;
+    btnGuardar.disabled = true;
+    btnGuardar.textContent = '⏳ Guardando...';
+
+    const payload = {
+        dni: dni,
+        seguimiento: {
+            fecha: new Date().toLocaleDateString('es-AR', {day: '2-digit', month: '2-digit', year: 'numeric'}), 
+            quien_cargo: quienCargo,
+            resultado_contacto: resultadoContacto,
+            quien_atendio: document.getElementById('mQuienAtendio').value,
+            organizacion: document.getElementById('mOrganizacion').value,
+            vinculo: document.getElementById('mVinculo').value,
+            referencia_gremial: document.getElementById('mReferenciaGremial').value,
+            estado_carnet: document.getElementById('mEstadoCarnet').value,
+            certificador_afiliacion: document.getElementById('mCertificador').value,
+            requiere_seguimiento: document.getElementById('mRequiereSeguimiento').value,
+            telefono: document.getElementById('mTelefonoNew').value,
+            telefono_alt: document.getElementById('mTelefonoAlt').value,
+            mail: document.getElementById('mMailNew').value,
+            observaciones: document.getElementById('mObservaciones').value
+        }
+    };
 
     try {
         const res = await fetch('/seguimiento', {
-            method:  'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body:    JSON.stringify({
-            action:      'guardarSeguimiento',
-            dni:         a.dni,
-            seguimiento: seg
-            })
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         });
-
-        if (!res.ok) {
-            const error_crudo = await res.text();
-            console.error("Error devuelto por la API:", error_crudo);
-            alert("Hubo un error al guardar. Revisá la consola (F12).");
-            return;
+        
+        if (res.ok) {
+            // Buscamos al afiliado en la memoria local
+            const afiliado = PADRON.find(x => x.dni === dni);
+            if (afiliado) {
+                if (!afiliado.seguimientos) afiliado.seguimientos = [];
+                // Le inyectamos el seguimiento que acabamos de armar
+                afiliado.seguimientos.push(payload.seguimiento);
+            }
+            
+            closeModal();
+            renderPadron(); // Redibuja la tabla al instante conservando la página actual
+        } else {
+            alert("Hubo un error al guardar. Intentá de nuevo.");
         }
-
-        const data = await res.json();
-        console.log("¡Guardado con exito!", data);
     } catch (error) {
-        console.error("Fallo la conexión con el servidor:", error);
+        console.error("Error al guardar:", error);
+        alert("Fallo de conexión.");
+    } finally {
+        // 2. Pase lo que pase, restauramos el botón a su estado normal
+        btnGuardar.disabled = false;
+        btnGuardar.textContent = textoOriginal;
     }
-
-    // Actualizar en memoria para refrescar la vista sin recargar
-    a.seguimientos.push(seg);
-    a.ultimoContacto = fecha;
-    a.ultimoTipo     = tipo;
-    a.ultimoOperador = operador;
-    if (org)    a.organizacion  = org;
-    if (carnet) a.quiereCarnet  = carnet;
-    if (tel)    a.telefono      = tel;
-
-    closeModal();
-    renderPadron();
-    if (document.getElementById('page-inicio').classList.contains('active')) renderInicio();
 }
 
 

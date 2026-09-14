@@ -66,18 +66,29 @@ class Seguimiento(Base):
     # Clave foránea que conecta con el afiliado
     afiliado_id = Column(Integer, ForeignKey("afiliados.id"), nullable=False)
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
-    
-    # Datos del registro
-    fecha = Column(DateTime, default=datetime.utcnow)
-    operador = Column(String, nullable=False) # Quién cargó el dato
-    tipo_contacto = Column(String, nullable=False)
-    
-    # Estos campos pueden actualizarse en el seguimiento
-    ultimo_contacto = Column(String, nullable=True)
-    organizacion_observada = Column(String, nullable=True)
-    quiere_carnet_actualizado = Column(String, nullable=True)
-    telefono_actualizado = Column(String, nullable=True)
-    observaciones = Column(Text, nullable=True)
+
+    # Datos temporales
+    fecha = Column(DateTime, default=datetime.utcnow)   # Fecha de carga
+    ultimo_contacto = Column(String, nullable=True) # Fecha del último contacto
+
+    # Datos obligatorios
+    quien_cargo = Column(String, nullable=False) # Quién cargó el dato
+    resultado_contacto = Column(String, nullable=False)  # Categoria abierta para que carguen una descripción del contacto
+
+    # Datos no obligatorios en la base de datos (luego Pydantic obliga a cargar estos datos)
+    estado_carnet = Column(String, nullable=True)
+    organizacion = Column(String, nullable=True)
+    vinculo = Column(String, nullable=True)
+    referencia_gremial = Column(String, nullable=True)
+    quien_atendio = Column(String, nullable=True)
+    certificador_afiliacion = Column(String, nullable=True)
+    requiere_seguimiento = Column(String, nullable=True)
+    telefono = Column(String, nullable=True)
+    telefono_alt = Column(String, nullable=True)
+    mail = Column(String, nullable=True)
+
+    # Última sección para cargar un comentario
+    observaciones = Column(Text, nullable=True)    
 
     # Relación inversa
     afiliado = relationship("Afiliado", back_populates="seguimientos")

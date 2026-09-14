@@ -159,12 +159,7 @@ async function guardarAsignacion() {
         });
         
         if (response.ok) {
-            // 4. Mostrar mensaje de éxito en el modal
-            errorDiv.textContent = '✅ ¡Asignación guardada con éxito!';
-            errorDiv.style.color = '#16a34a'; // Verde
-            errorDiv.style.display = 'block';
-
-            // 5. Refrescar la tabla en el fondo
+            // 4. Refrescar la tabla en el fondo
             // (Asegurate de que esta función esté disponible globalmente como window.renderAsignarCircuito)
             if (typeof renderAsignarCircuito === 'function') {
                 await renderAsignarCircuito(); 
@@ -178,6 +173,7 @@ async function guardarAsignacion() {
                 errorDiv.style.color = '#dc2626'; 
             }, 1000);
             
+            cerrarModalAsignacion();
         } else {
             throw new Error("El servidor devolvió error");
         }

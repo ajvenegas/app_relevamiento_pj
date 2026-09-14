@@ -216,12 +216,12 @@
         <table>
           <thead>
             <tr>
-              <th style="width: 20%;">Apellido y Nombre</th>
+              <th style="width: 24%;">Apellido y Nombre</th>
               <th style="width: 10%;">DNI</th>
               <th style="width: 16%;">Domicilio</th>
               <th style="width: 10%;">Depto.</th>
               <th style="width: 12%;">Barrio</th>
-              <th style="width: 8%;">Circuito</th>
+              <th style="width: 4%;">Circuito</th>
               <th style="width: 10%;">Último contacto</th>
               <th style="width: 8%;">Org.</th>
               <th style="width: 6%;">Acción</th>
@@ -369,7 +369,7 @@
     </div>
   </div>
 
-  <!-- MODAL DETALLE AFILIADO -->
+<!-- MODAL DETALLE AFILIADO -->
   <div class="modal-overlay" id="modalOverlay" onclick="closeModalIfOutside(event)">
     <div class="modal" id="modalAfiliado">
       <div class="modal-header">
@@ -379,6 +379,8 @@
         <button class="modal-close" onclick="closeModal()">✕</button>
       </div>
       <div class="modal-body">
+        
+        <!-- SECCIÓN 1: DATOS DEL PADRÓN -->
         <div class="modal-section">
           <div class="modal-section-title">📋 Datos del Padrón</div>
           <div class="form-row">
@@ -395,64 +397,145 @@
             <div><span class="form-label">Teléfono</span><br><span id="mTelefono">—</span></div>
             <div><span class="form-label">Correo Electrónico</span><br><span id="mMail">—</span></div>
           </div>
-          <div style="margin-top:8px;"><span class="form-label">Organización</span><br><span id="mOrgPadron">—</span></div>
+          <div class="form-row" style="margin-top:8px;">
+            <div><span class="form-label">Organización</span><br><span id="mOrgPadron">—</span></div>
+            <div><span class="form-label">Vínculo</span><br><span id="mVinculoPadron">—</span></div>
+            <div><span class="form-label">Ref. Gremial</span><br><span id="mGremioPadron">—</span></div>
+          </div>
         </div>
+
+        <!-- SECCIÓN 2: HISTORIAL -->
         <div class="modal-section">
           <div class="modal-section-title">📝 Último Contacto</div>
           <div id="modalHistorial"></div>
         </div>
+
+        <!-- SECCIÓN 3: NUEVO CONTACTO -->
         <div class="modal-section">
           <div class="modal-section-title">➕ Nuevo Contacto</div>
+          
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Compañero/a que carga *</label>
               <input class="form-control" id="mOperador" placeholder="Tu nombre">
             </div>
             <div class="form-group">
-              <label class="form-label">Tipo de contacto *</label>
-              <select class="form-control" id="mTipoContacto">
+              <label class="form-label">Resultado del contacto *</label>
+              <select class="form-control" id="mResultadoContacto">
                 <option value="">— Seleccionar —</option>
-                <option>NO RESPONDIÓ PERO DEJAMOS LA CARTA</option>
-                <option>PUDIMOS CONTACTAR (MALA RECEPCIÓN)</option>
-                <option>PUDIMOS CONTACTAR (BUENA RECEPCIÓN)</option>
-                <option>NO VIVE MÁS ACÁ</option>
-                <option>ENTREGAMOS CARNET</option>
+                <option>Contactado – buena recepción</option>
+                <option>Contactado – mala recepción</option>
+                <option>No respondió – dejamos carta</option>
+                <option>No respondió – no dejamos nada</option>
+                <option>No vive más ahí / se mudó</option>
+                <option>Dirección incorrecta / no ubicado</option>
+                <option>Fallecido/a</option>
+                <option>No está afiliado (según la persona)</option>
+                <option>Se desafilió / pidió baja</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">¿Quién atendió?</label>
+              <select class="form-control" id="mQuienAtendio">
+                <option value="">— Seleccionar —</option>
+                <option>El titular</option>
+                <option>Familiar</option>
+                <option>Vecino o portero</option>
+                <option>Nadie</option>
               </select>
             </div>
           </div>
+
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Organización</label>
               <select class="form-control" id="mOrganizacion">
                 <option value="">— No indica —</option>
                 <option>La Cámpora</option>
-                <option>La Cámpora - Adherente</option>
-                <option>Kirchnerismo no Organizado</option>
-                <option>Aliados</option>
-                <option>PxC</option>
                 <option>NEP</option>
-                <option>Otros</option>
+                <option>PxC</option>
+                <option>Aliados</option>
+                <option>Kirchnerismo no Organizado</option>
+                <option>El Hormiguero</option>
+                <option>Otro espacio (especificar)</option>
+                <option>Sin organización</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">¿Quiere carnet?</label>
-              <select class="form-control" id="mCarnet">
-                <option value="">— No consulta —</option>
-                <option value="SI">SÍ</option>
-                <option value="NO">NO</option>
+              <label class="form-label">Vínculo</label>
+              <select class="form-control" id="mVinculo">
+                <option value="">— Sin dato —</option>
+                <option>Militante activo</option>
+                <option>Adherente</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Referencia Gremial</label>
+              <select class="form-control" id="mReferenciaGremial">
+                <option value="">— Sin referencia —</option>
+                <option>Taxistas</option>
+                <option>SUTERH</option>
+                <option>AFIP</option>
+                <option>ATE</option>
+                <option>UTE</option>
+                <option>UPCN</option>
+                <option>Centro de Jubilados</option>
+                <option>Otro</option>
               </select>
             </div>
           </div>
-          <div class="form-group" style="margin-bottom:8px;">
-            <label class="form-label">Teléfono</label>
-            <input class="form-control" id="mTelefonoNew" placeholder="Ej: 11 1234-5678" type="tel">
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Estado Carnet</label>
+              <select class="form-control" id="mEstadoCarnet">
+                <option value="">— No corresponde/No preguntado —</option>
+                <option>Ya tenía carnet</option>
+                <option>No quiere carnet</option>
+                <option>Solicitó – pendiente de entrega</option>
+                <option>Entregado</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Certificador Afiliación</label>
+              <select class="form-control" id="mCertificador">
+                <option value="">— Sin dato —</option>
+                <option>NEP</option>
+                <option>UC</option>
+                <option>Otro</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">¿Requiere seguimiento?</label>
+              <select class="form-control" id="mRequiereSeguimiento">
+                <option value="NO">NO</option>
+                <option value="SI">SÍ</option>
+              </select>
+            </div>
           </div>
+
+          <div class="form-row" style="margin-bottom:8px;">
+            <div class="form-group">
+              <label class="form-label">Teléfono Actualizado</label>
+              <input class="form-control" id="mTelefonoNew" placeholder="Ej: 1112345678" type="tel" pattern="[0-9]{10}">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Teléfono Alternativo</label>
+              <input class="form-control" id="mTelefonoAlt" placeholder="Ej: 1112345678" type="tel" pattern="[0-9]{10}">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Mail</label>
+              <input class="form-control" id="mMailNew" placeholder="correo@ejemplo.com" type="email">
+            </div>
+          </div>
+          
           <div class="form-group">
             <label class="form-label">Observaciones</label>
-            <textarea class="form-control" id="mObservaciones" rows="2" placeholder="Notas..."></textarea>
+            <textarea class="form-control" id="mObservaciones" rows="2" placeholder="Notas adicionales (Ej: especificar si marcó 'Otro espacio' u 'Otro gremio')..."></textarea>
           </div>
         </div>
       </div>
+      
       <div class="modal-footer">
         <button class="btn btn-secondary" onclick="closeModal()">Cerrar</button>
         <button class="btn btn-primary" onclick="guardarSeguimientoModal()">💾 Guardar</button>

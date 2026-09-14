@@ -29,26 +29,51 @@ class LoginRequest(BaseModel):
 
 class SeguimientoInput(BaseModel):
     fecha: str
-    operador: str
-    tipo: str
-    organizacion: str
-    carnet: str
-    telefono: str
-    observaciones: str
+    quien_cargo: str
+    resultado_contacto: str
+    
+    estado_carnet: Optional[str] = None
+    organizacion: Optional[str] = None
+    vinculo: Optional[str] = None
+    referencia_gremial: Optional[str] = None
+    quien_atendio: Optional[str] = None
+    certificador_afiliacion: Optional[str] = None
+    requiere_seguimiento: Optional[str] = None
+    
+    telefono: Optional[str] = None
+    telefono_alt: Optional[str] = None
+    mail: Optional[str] = None
+    observaciones: Optional[str] = None
+
+class GuardarSeguimientoRequest(BaseModel):
+    dni: str
+    seguimiento: SeguimientoInput
 
 class SeguimientoResponse(BaseModel):
     id: int
-    afiliado_id: Optional[int] = None
+
+    afiliado_id: int
     usuario_id: int
+
     fecha: Optional[date] = None
-    operador: Optional[str] = None
-    tipo_contacto: Optional[str] = None
-    
-    # Estos campos pueden actualizarse en el seguimiento
     ultimo_contacto: Optional[date] = None
-    organizacion_observada: Optional[str] = None
-    quiere_carnet_actualizado: Optional[str] = None
-    telefono_actualizado: Optional[str] = None
+
+    quien_cargo: Optional[str] = None
+    tipo_contacto: Optional[str] = None
+    resultado_contacto: Optional[str] = None
+
+    estado_carnet: Optional[str] = None
+    organizacion: Optional[str] = None
+    vinculo: Optional[str] = None
+    referencia_gremial: Optional[str] = None
+    quien_atendio: Optional[str] = None
+    certificador_afiliacion: Optional[str] = None
+    requiere_seguimiento: Optional[str] = None
+    telefono: Optional[str] = None
+    telefono_alt: Optional[str] = None
+    mail: Optional[str] = None
+
+    # Estos campos pueden actualizarse en el seguimiento
     observaciones: Optional[str] = None
 
 class AfiliadoResponse(BaseModel):
@@ -82,10 +107,6 @@ class AsignacionCircuitos(BaseModel):
     class Config:
         from_attributes = True
 
-class GuardarSeguimientoRequest(BaseModel):
-    action: Optional[str] = None  # Lo dejamos opcional para que no moleste
-    dni: str
-    seguimiento: SeguimientoInput
 
 app = FastAPI()
 
@@ -328,14 +349,14 @@ def calcular_grafico_referencia_politica(permiso_comuna:int, db: Session):
     registros_org = db.query(
         models.Afiliado.id,
         models.Afiliado.circuito,
-        models.Seguimiento.organizacion_observada,
+        models.Seguimiento.organizacion,
         models.Seguimiento.ultimo_contacto
     ).join(
         models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
     ).filter(
         models.Afiliado.comuna == str(permiso_comuna) if permiso_comuna != 0 else True,
-        models.Seguimiento.organizacion_observada.isnot(None),
-        models.Seguimiento.organizacion_observada != ""
+        models.Seguimiento.organizacion.isnot(None),
+        models.Seguimiento.organizacion != ""
     ).all()
 
     # 2. Desduplicamos: nos quedamos solo con el registro más reciente por Afiliado
@@ -485,7 +506,7 @@ def calcular_ranking_afines(db: Session):
             func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados"),
             func.count(distinct(
                 case(
-                    (models.Seguimiento.organizacion_observada.in_(organizaciones_afines), models.Seguimiento.afiliado_id)
+                    (models.Seguimiento.organizacion.in_(organizaciones_afines), models.Seguimiento.afiliado_id)
                 )
             )).label("total_afines")
         )
@@ -642,14 +663,13 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
         .order_by(models.Seguimiento.id.desc())\
         .first()
 
-    # Obtengo la fecha del último seguimiento
+    # Obtengo la fecha del último contacto
     fecha_anterior = ultimo_seg_db.fecha if ultimo_seg_db else None
 
     # Si puedo la parseo
     try:
         fecha_obj = datetime.strptime(request.seguimiento.fecha, "%d/%m/%Y").date()
     except ValueError:
-        # Por si el frontend llega a mandar una fecha mal formateada
         raise HTTPException(status_code=422, detail="El formato de fecha debe ser DD/MM/AAAA")
 
     # Busco el ID del usuario que lo cargó
@@ -659,21 +679,32 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
         afiliado_id = afiliado_db.id,
         usuario_id = usuario_db.id,
         fecha = fecha_obj,
-        operador = request.seguimiento.operador,
-        tipo_contacto = request.seguimiento.tipo,
         ultimo_contacto = fecha_anterior,
-        organizacion_observada = request.seguimiento.organizacion,
-        quiere_carnet_actualizado = request.seguimiento.carnet,
-        telefono_actualizado = request.seguimiento.telefono,
+        
+        # Nuevos campos mapeados
+        quien_cargo = request.seguimiento.quien_cargo,
+        resultado_contacto = request.seguimiento.resultado_contacto,
+        estado_carnet = request.seguimiento.estado_carnet,
+        organizacion = request.seguimiento.organizacion,
+        vinculo = request.seguimiento.vinculo,
+        referencia_gremial = request.seguimiento.referencia_gremial,
+        quien_atendio = request.seguimiento.quien_atendio,
+        certificador_afiliacion = request.seguimiento.certificador_afiliacion,
+        requiere_seguimiento = request.seguimiento.requiere_seguimiento,
+        
+        # Datos de contacto
+        telefono = request.seguimiento.telefono,
+        telefono_alt = request.seguimiento.telefono_alt,
+        mail = request.seguimiento.mail,
         observaciones = request.seguimiento.observaciones
     )
 
     try:
         db.add(nuevo_seguimiento)
         db.commit()
-        return {"ok": True, "mensaje": "Seguimiento guardado con exito."}
+        return {"ok": True, "mensaje": "Seguimiento guardado con éxito."}
     except Exception as e:
-        db.rollback()
+        db.rollback()   
         print(f"❌ Error al guardar seguimiento: {e}")
         raise HTTPException(status_code=500, detail="Error interno al guardar en la base de datos.")
 
@@ -694,7 +725,7 @@ async def kpis_get(db: Session = Depends(get_db), usuario: dict = Depends(obtene
 
     # Porcentaje de afiliación
     total_afiliacion_politica = query_base.join(models.Seguimiento, isouter=True)\
-        .filter(models.Seguimiento.organizacion_observada != None).count()
+        .filter(models.Seguimiento.organizacion != None).count()
 
     return  {
             "total_afiliados": total_afiliados,
@@ -792,7 +823,6 @@ def basicas_circuitos_get(db: Session = Depends(get_db), usuario: dict = Depends
             "circuitos": circuitos
         })
     return resultado
-
 
 @app.post("/basicas_circuitos")
 def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db)):

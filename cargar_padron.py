@@ -114,8 +114,15 @@ for dni, datos in padron_nuevo.items():
 for dni, datos in padron_viejo.items():
     comuna = str(datos.get('Cod. Sección', '')).strip()
     if dni not in padron_nuevo and comuna.isdigit():
+        
+        # 1. SOLUCIÓN: Calcular el circuito para esta persona específica
+        circuito_limpio = str(datos.get('Cod. Circuito', '')).strip().lstrip('0')
+        if not circuito_limpio.isdigit():
+            circuito_limpio = ""
+            
         # Separo y limpio los datos del domicilio
         domicilio, piso_dpto, cp = parsear_direccion(str(datos.get('Domicilio', '')))
+        
         # Los agregamos a la base usando sus datos viejos, pero marcados
         afiliado = models.Afiliado(
             dni=dni,
@@ -128,7 +135,7 @@ for dni, datos in padron_viejo.items():
             profesion=str(datos.get('Profesión', '')),
             novedad="Baja",
             comuna=int(comuna),
-            barrio=str(datos.get('Circuito', '')),
+            barrio=str(datos.get('Circuito', '')), # Nota: ¿barrio extrae de la columna 'Circuito'?
             circuito=circuito_limpio,
             domicilio=domicilio,
             piso_dpto=piso_dpto,

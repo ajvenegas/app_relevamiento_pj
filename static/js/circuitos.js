@@ -2,7 +2,6 @@ let basicasGlobal = [];
 
 async function renderAsignarCircuito() {
     try {
-        console.log("[DEBUG] Se ejecuta renderAsignarCircuito().");
         const res = await fetch('/basicas_circuitos');
         basicasGlobal = await res.json();
         

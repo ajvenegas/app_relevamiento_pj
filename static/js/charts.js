@@ -29,7 +29,7 @@ async function renderInicio() {
                 <div class="sub">${stats_data.total_contactados} de ${stats_data.total_afiliados} afiliados</div>
             </div>
             <div class="stat-card">
-                <div class="lbl">Afiliación política</div>
+                <div class="lbl">Afinidad política</div>
                 <div class="num">${stats_data.porcentaje_afiliacion}%</div>
                 <div class="sub">Sobre el total de contactados</div>
             </div>
@@ -52,7 +52,7 @@ async function renderInicio() {
                 dibujarGraficosComuna();   
             } else {
                 // Si soy básica dibujo el padrón
-                renderPadron();
+                dibujarGraficosBasica();
             }
         }
     } catch (error) {
@@ -70,7 +70,6 @@ async function dibujarGraficosAdmin(){
         if (stats_res.ok){
             
             const stats_data = await stats_res.json();
-            console.log("Respuesta del servidor a fetch('/estadisticas_admin'):", stats_data);
             dibujarGraficoRankingComunas(stats_data.grafico_ranking_comuna);
             dibujarGraficoAfiliadosComuna(stats_data.grafico_cantidad_afiliados);
             dibujarGraficoEdades(stats_data.grafico_edades);
@@ -92,13 +91,31 @@ async function dibujarGraficosComuna(){
         });
         if (stats_res.ok){
             const stats_data = await stats_res.json();
-            console.log(stats_data.grafico_edades);
             dibujarGraficoEdades(stats_data.grafico_edades);
             dibujarGraficoCircuitos(stats_data.grafico_circuitos);
             dibujarGraficoEstado(stats_data.grafico_estado_contacto);
             dibujarGraficoRecepcion(stats_data.grafico_recepcion_contacto);
             dibujarTablaCruzada(stats_data.grafico_tabla_cruzada);
             dibujarGraficoReferencia(stats_data.grafico_referencia_politica);
+        }
+    } catch (error) {
+        console.log("Error al cargar las datos de los gráficos", error);
+    }
+}
+
+async function dibujarGraficosBasica(){
+    try {
+        const stats_res = await fetch('/estadisticas_basica', {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        if (stats_res.ok){
+            const stats_data = await stats_res.json();
+            dibujarGraficoEdades(stats_data.grafico_edades);
+            dibujarGraficoCircuitos(stats_data.grafico_circuitos);
+            dibujarGraficoEstado(stats_data.grafico_estado_contacto);
+            dibujarGraficoRecepcion(stats_data.grafico_recepcion_contacto);
         }
     } catch (error) {
         console.log("Error al cargar las datos de los gráficos", error);
@@ -112,7 +129,7 @@ function renderPanel() {
     if (!byCirc[a.circuito]) byCirc[a.circuito] = { total: 0, contactados: 0, buena: 0 };
     byCirc[a.circuito].total++;
     if (a.seguimientos.length > 0) byCirc[a.circuito].contactados++;
-    if (a.seguimientos.some(s => s.tipo === 'PUDIMOS CONTACTAR (BUENA RECEPCIÓN)')) byCirc[a.circuito].buena++;
+    if (a.seguimientos.some(s => (s.resultado_contacto || s.tipo) === 'Contactado – buena recepción')) byCirc[a.circuito].buena++;
     });
 
     let covHTML = '';
@@ -193,7 +210,7 @@ function renderPanel() {
     if (!byComBarCirc[key]) byComBarCirc[key] = { comuna: a.comuna, barrio: a.barrio, circuito: a.circuito, total: 0, contactados: 0, buena: 0 };
     byComBarCirc[key].total++;
     if (a.seguimientos.length > 0) byComBarCirc[key].contactados++;
-    if (a.seguimientos.some(s => s.tipo === 'PUDIMOS CONTACTAR (BUENA RECEPCIÓN)')) byComBarCirc[key].buena++;
+    if (a.seguimientos.some(s => (s.resultado_contacto || s.tipo) === 'Contactado – buena recepción')) byComBarCirc[key].buena++;
     });
 
     const rows = Object.values(byComBarCirc).sort((a, b) => parseInt(a.comuna) - parseInt(b.comuna) || a.barrio.localeCompare(b.barrio));
@@ -217,15 +234,15 @@ function renderPanel() {
 function getStats() {
     const total = PADRON.length;
     const contactados = PADRON.filter(a => a.seguimientos.length > 0).length;
-    const carnets = PADRON.filter(a => a.seguimientos.some(s => s.tipo === 'ENTREGAMOS CARNET')).length;
+    const carnets = PADRON.filter(a => a.seguimientos.some(s => s.estado_carnet === 'Entregado' || s.carnet === 'Entregado')).length;
     const conOrg = PADRON.filter(a => a.organizacion).length;
-    const buena = PADRON.filter(a => a.seguimientos.some(s => s.tipo === 'PUDIMOS CONTACTAR (BUENA RECEPCIÓN)')).length;
+    const buena = PADRON.filter(a => a.seguimientos.some(s => (s.resultado_contacto || s.tipo) === 'Contactado – buena recepción')).length;
 
     // Por tipo
     const byTipo = {};
     PADRON.forEach(a => {
     if (a.seguimientos.length > 0) {
-        const last = a.seguimientos[a.seguimientos.length - 1].tipo;
+        const last = a.seguimientos[a.seguimientos.length - 1].resultado_contacto || a.seguimientos[a.seguimientos.length - 1].tipo;
         byTipo[last] = (byTipo[last] || 0) + 1;
     }
     });
@@ -240,10 +257,10 @@ function getStats() {
 }
 
 function cambiarTab(idTab, event) {
-    // 1. Ocultamos todos los contenidos de las pestañas
+    // 1. Ocultamos todos los contenidos de las pestañas quitando la clase active
     const contenidos = document.querySelectorAll('.tab-content');
     contenidos.forEach(contenido => {
-        contenido.style.display = 'none';
+        contenido.style.display = '';
         contenido.classList.remove('active');
     });
 
@@ -253,27 +270,36 @@ function cambiarTab(idTab, event) {
         btn.classList.remove('active');
     });
 
-    // 3. Mostramos la pestaña que el usuario clickeó
+    // 3. Mostramos la pestaña que el usuario clickeó agregando la clase active
     const tabSeleccionada = document.getElementById('tab-' + idTab);
-    tabSeleccionada.style.display = 'block';
-    tabSeleccionada.classList.add('active');
+    if (tabSeleccionada) {
+        tabSeleccionada.style.display = '';
+        tabSeleccionada.classList.add('active');
+    }
 
     // 4. Marcamos el botón clickeado como activo
-    event.currentTarget.classList.add('active');
+    if (event && event.currentTarget) {
+        event.currentTarget.classList.add('active');
+    }
 }
 
 let chartEdades = null;
 function dibujarGraficoEdades(data) {
+    if (!data) return;
     if (chartEdades) chartEdades.destroy();
     // Sumamos todos los valores del array
-    const totalMujeres = data.mujeres.reduce((suma, valor) => suma + valor, 0);
-    const totalVarones = data.varones.reduce((suma, valor) => suma + valor, 0);
+    const totalMujeres = (data.mujeres || []).reduce((suma, valor) => suma + valor, 0);
+    const totalVarones = (data.varones || []).reduce((suma, valor) => suma + valor, 0);
 
     // Los inyectamos en el HTML con el formato de miles
-    document.getElementById('total-mujeres').innerText = totalMujeres.toLocaleString('es-AR');
-    document.getElementById('total-varones').innerText = totalVarones.toLocaleString('es-AR');
+    const elMuj = document.getElementById('total-mujeres');
+    if (elMuj) elMuj.innerText = totalMujeres.toLocaleString('es-AR');
+    const elVar = document.getElementById('total-varones');
+    if (elVar) elVar.innerText = totalVarones.toLocaleString('es-AR');
     
-    const ctx = document.getElementById('graficoEdades').getContext('2d');
+    const canvas = document.getElementById('graficoEdades');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
     chartEdades = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -286,7 +312,7 @@ function dibujarGraficoEdades(data) {
                 },
                 {
                     label: 'Varones',
-                    data: data.mujeres,
+                    data: data.varones,
                     backgroundColor: '#7e57c2' // Violeta
                 }
             ]
@@ -305,12 +331,15 @@ function dibujarGraficoEdades(data) {
             }
         }
     });
+    window.chartEdades = chartEdades;
 }
 
 let chartCircuitos = null;
 function dibujarGraficoCircuitos(data) {
-    console.log("data que llegan para Circuitos:", data);
-    const ctx = document.getElementById('graficoCircuitos').getContext('2d');
+    if (!data) return;
+    const canvas = document.getElementById('graficoCircuitos');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
 
     // Destruimos el gráfico anterior si existe para evitar superposiciones
     if (chartCircuitos) {
@@ -397,10 +426,12 @@ function dibujarGraficoCircuitos(data) {
             }
         }
     });
+    window.chartCircuitos = chartCircuitos;
 }
 
 let chartEstado = null;
 function dibujarGraficoEstado(data) {
+    if (!data || !data.valores) return;
     const canvas = document.getElementById('graficoEstado');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -408,7 +439,8 @@ function dibujarGraficoEstado(data) {
     
     // Sumamos el total para actualizar el subtítulo
     const total = data.valores.reduce((a, b) => a + b, 0);
-    document.getElementById('sub-estado').innerText = `Sobre ${total.toLocaleString('es-AR')} intentos de contacto`;
+    const subEl = document.getElementById('sub-estado');
+    if (subEl) subEl.innerText = `Sobre ${total.toLocaleString('es-AR')} intentos de contacto`;
     
     // Mapeamos los colores según la etiqueta para que respete tu diseño
     const colores = {
@@ -444,17 +476,20 @@ function dibujarGraficoEstado(data) {
             }
         }
     });
+    window.chartEstado = chartEstado;
 }
 
 let chartRecepcion = null;
 function dibujarGraficoRecepcion(data) {
+    if (!data || !data.valores) return;
     const canvas = document.getElementById('graficoRecepcion');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (chartRecepcion) chartRecepcion.destroy();
 
     const total = data.valores.reduce((a, b) => a + b, 0);
-    document.getElementById('sub-recepcion').innerText = `Sobre ${total.toLocaleString('es-AR')} que respondieron`;
+    const subEl = document.getElementById('sub-recepcion');
+    if (subEl) subEl.innerText = `Sobre ${total.toLocaleString('es-AR')} que respondieron`;
 
     chartRecepcion = new Chart(ctx, {
         type: 'doughnut',
@@ -475,9 +510,11 @@ function dibujarGraficoRecepcion(data) {
             }
         }
     });
+    window.chartRecepcion = chartRecepcion;
 }
 
 function dibujarTablaCruzada(data) {
+    if (!data) return;
     const tbody = document.getElementById('tablaCruzadaBody');
     const tfoot = document.getElementById('tablaCruzadaFoot');
     if (!tbody || !tfoot) return;
@@ -516,12 +553,15 @@ function dibujarTablaCruzada(data) {
     `;
 
     // Actualizamos el subtítulo superior
-    document.getElementById('sub-tabla-cruzada').innerText = 
-        `${gran_tot_nr.toLocaleString('es-AR')} no respondieron · ${gran_tot_rb.toLocaleString('es-AR')} con recepción buena`;
+    const subEl = document.getElementById('sub-tabla-cruzada');
+    if (subEl) {
+        subEl.innerText = `${gran_tot_nr.toLocaleString('es-AR')} no respondieron · ${gran_tot_rb.toLocaleString('es-AR')} con recepción buena`;
+    }
 }
 
 let chartReferencia = null;
 function dibujarGraficoReferencia(data) {
+    if (!data || !data.datasets) return;
     const canvas = document.getElementById('graficoReferencia');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -542,13 +582,9 @@ function dibujarGraficoReferencia(data) {
         label: ds.label,
         data: ds.data,
         backgroundColor: colores[ds.label] || '#cccccc',
-        //barThickness: 35,
         maxBarThickness: 50, 
-        
-        // 2. Le decimos que ocupe menos porcentaje de su columna
         categoryPercentage: 0.5, 
         barPercentage: 0.8
-        
     }));
 
     chartReferencia = new Chart(ctx, {
@@ -563,7 +599,6 @@ function dibujarGraficoReferencia(data) {
             scales: {
                 x: { stacked: true, grid: { display: false }},
                 y: { stacked: true, border: { dash: [4, 4] } },
-                
             },
             plugins: {
                 legend: {
@@ -574,10 +609,14 @@ function dibujarGraficoReferencia(data) {
             }
         }
     });
+    window.chartReferencia = chartReferencia;
 }
 
 let chartRankingComuna = null;
 async function dibujarGraficoRankingComunas(data) {
+    if (!data) return;
+    const canvas = document.getElementById('graficoComunas');
+    if (!canvas) return;
     if(chartRankingComuna) chartRankingComuna.destroy();
     const etiquetas = data.map(d => d.comuna);
     const valores = data.map(d => d.porcentaje);
@@ -585,7 +624,7 @@ async function dibujarGraficoRankingComunas(data) {
     // Tomamos el color directamente de tu archivo CSS
     const colorCeleste = getComputedStyle(document.documentElement).getPropertyValue('--celeste-light').trim() || '#5BC4F5';
 
-    const ctx = document.getElementById('graficoComunas').getContext('2d');
+    const ctx = canvas.getContext('2d');
     chartRankingComuna = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -626,15 +665,19 @@ async function dibujarGraficoRankingComunas(data) {
             }
         }
     });
+    window.chartRankingComuna = chartRankingComuna;
 }
 
 let chartAfiliadosComuna = null;
 async function dibujarGraficoAfiliadosComuna(data) {
+    if (!data) return;
+    const canvas = document.getElementById('graficoAfiliadosComuna');
+    if (!canvas) return;
     if(chartAfiliadosComuna) chartAfiliadosComuna.destroy();
     const etiquetas = data.map(d => d.comuna);
     const valores = data.map(d => d.total);
 
-    const ctx = document.getElementById('graficoAfiliadosComuna').getContext('2d');
+    const ctx = canvas.getContext('2d');
     chartAfiliadosComuna = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -668,21 +711,26 @@ async function dibujarGraficoAfiliadosComuna(data) {
             }
         }
     });
+    window.chartAfiliadosComuna = chartAfiliadosComuna;
 }
 
 let chartEstadoContactoPorComuna = null;
 function dibujarGraficoEstadoPorComuna(data) {
+    if (!data) return;
+    const canvas = document.getElementById('graficoEstadoContactoPorComuna');
+    if (!canvas) return;
     if (chartEstadoContactoPorComuna) chartEstadoContactoPorComuna.destroy();
     
-    const total = data.reduce((acc, obj) => acc + obj.contactado + obj.no_respondio + obj.no_vive_mas_ahi, 0);
-    document.getElementById('sub-estado-contacto-por-comuna').innerText = `Sobre ${total.toLocaleString('es-AR')} intentos de contacto`;
+    const total = data.reduce((acc, obj) => acc + (obj.contactado || 0) + (obj.no_respondio || 0) + (obj.no_vive_mas_ahi || 0), 0);
+    const subEl = document.getElementById('sub-estado-contacto-por-comuna');
+    if (subEl) subEl.innerText = `Sobre ${total.toLocaleString('es-AR')} intentos de contacto`;
     // Mapeamos los datos asumiendo que el JSON trae estas propiedades
     const etiquetas = data.map(d => d.comuna);
-    const dataContactado = data.map(d => d.contactado);
-    const dataNoRespondio = data.map(d => d.no_respondio);
-    const dataNoViveMasAhi = data.map(d => d.no_vive_mas_ahi);
+    const dataContactado = data.map(d => d.contactado || 0);
+    const dataNoRespondio = data.map(d => d.no_respondio || 0);
+    const dataNoViveMasAhi = data.map(d => d.no_vive_mas_ahi || 0);
 
-    const ctx = document.getElementById('graficoEstadoContactoPorComuna').getContext('2d');
+    const ctx = canvas.getContext('2d');
     
     chartEstadoContactoPorComuna = new Chart(ctx, {
         type: 'bar',
@@ -740,18 +788,21 @@ function dibujarGraficoEstadoPorComuna(data) {
             }
         }
     });
+    window.chartEstadoContactoPorComuna = chartEstadoContactoPorComuna;
 }
 
 function dibujarTablaRankingAfines(data) {
+    if (!data) return;
     const tbody = document.querySelector('#tablaRankingAfines tbody');
+    if (!tbody) return;
     tbody.innerHTML = ''; // Limpiamos el contenido previo
     
     data.forEach(fila => {
         const tr = document.createElement('tr');
         
         // Formateamos los números enteros (ej: 17264 -> 17.264)
-        const afiliadosFmt = fila.afiliados.toLocaleString('es-AR');
-        const contactadosFmt = fila.contactados.toLocaleString('es-AR');
+        const afiliadosFmt = (fila.afiliados || 0).toLocaleString('es-AR');
+        const contactadosFmt = (fila.contactados || 0).toLocaleString('es-AR');
         
         tr.innerHTML = `
             <td>${fila.comuna}</td>

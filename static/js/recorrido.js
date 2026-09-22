@@ -1,202 +1,449 @@
+// ====================================================================
+// GESTIÓN DE RECORRIDO POR CALLES (Solo para usuario Básica)
+// ====================================================================
+
+let callesSeleccionadas = []; // Elementos: { nombre: string, paridad: 'ambas' | 'pares' | 'impares' }
 let recorridoOrdenAsc = true;
-let recorridoCalleActual = '';
+let afiliadosRecorridoActuales = []; // Caché de los afiliados actualmente mostrados para exportación Excel
 
+/**
+ * Inicializa la pestaña de recorrido al entrar.
+ */
 function initRecorrido() {
-    // Limpiar al entrar
-    document.getElementById('recorridoInput').value = '';
-    document.getElementById('recorridoDropdown').style.display = 'none';
-    document.getElementById('recorridoControles').style.display = 'none';
-    document.getElementById('recorridoLista').innerHTML = '';
-    document.getElementById('recorridoContador').textContent = '';
-    recorridoCalleActual = '';
+    const input = document.getElementById('recorridoInput');
+    if (input) input.value = '';
+    const dropdown = document.getElementById('recorridoDropdown');
+    if (dropdown) dropdown.style.display = 'none';
 
-    // NUEVO: Inicializar los filtros de recorrido
-    const circuitoSelect = document.getElementById('filtCircuitoRecorrido');
-    if (circuitoSelect && typeof PADRON !== 'undefined') {
-    // Limpiamos las opciones anteriores dejando solo la de "Todos los circuitos"
-    circuitoSelect.innerHTML = '<option value="">Todos los circuitos</option>';
-
-    // Extraemos los circuitos únicos del padrón cargado
-    const circuitosUnicos = [...new Set(PADRON.map(a => a.circuito || a.Circuito || ''))]
-        .map(c => c.toString().trim())
-        .filter(c => c !== '')
-        .sort((a, b) => a.localeCompare(b, undefined, {numeric: true, sensitivity: 'base'}));
-
-    // Agregamos cada circuito como opción
-    circuitosUnicos.forEach(circuito => {
-        const option = document.createElement('option');
-        option.value = circuito;
-        option.textContent = `Circuito ${circuito}`;
-        circuitoSelect.appendChild(option);
-    });
-    
-    circuitoSelect.value = '';
-    }
-
-    // NUEVO: Resetear el filtro de acera (pares/impares)
-    const aceraSelect = document.getElementById('filterAceraRecorrido');
-    if (aceraSelect) {
-    aceraSelect.value = 'todos';
-    }
-}
-
-// NUEVO: Función para redibujar cuando cambian los desplegables de filtros
-function actualizarFiltrosRecorrido() {
     renderRecorrido();
 }
 
-function extraerCalle(domicilio) {
-    // Extrae el nombre de la calle quitando el número y lo que sigue
-    // "ESTADOS UNIDOS 3820 PISO 2" → "ESTADOS UNIDOS"
-    return domicilio.replace(/\s+\d+.*$/, '').trim().toUpperCase();
-}
-
-function extraerNumero(domicilio) {
-    // Extrae el primer número que aparece después de la calle
-    const match = domicilio.match(/\d+/);
-    return match ? parseInt(match[0]) : 0;
-}
-
-function buscarCalleRecorrido() {
-    const q = document.getElementById('recorridoInput').value.trim().toUpperCase();
+/**
+ * Cierra el dropdown si el usuario hace clic fuera de él.
+ */
+document.addEventListener('click', (e) => {
+    const input = document.getElementById('recorridoInput');
     const dropdown = document.getElementById('recorridoDropdown');
+    if (input && dropdown) {
+        if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+            dropdown.style.display = 'none';
+        }
+    }
+});
 
-    if (q.length < 2) { dropdown.style.display = 'none'; return; }
+/**
+ * Parsea el domicilio separando la calle y el número de puerta (altura).
+ * Ejemplos:
+ * "DEFENSA 1561" -> { calle: "DEFENSA", numero: 1561 }
+ * "SAN JUAN AV 434" -> { calle: "SAN JUAN AV", numero: 434 }
+ * "BARRIO GUEMES S/N" -> { calle: "BARRIO GUEMES", numero: 0 }
+ */
+function parsearDomicilio(domicilio) {
+    if (!domicilio) return { calle: '', numero: 0 };
+    const d = String(domicilio).trim().toUpperCase();
 
-    // NUEVO: Capturar el circuito seleccionado para sugerir solo calles que existan en ese circuito
-    const filterCircuito = document.getElementById('filtCircuitoRecorrido').value;
+    // Busca la calle y el número final
+    const match = d.match(/^(.*?)\s+(\d+)(?:\s+.*)?$/);
+    if (match) {
+        return {
+            calle: match[1].trim(),
+            numero: parseInt(match[2], 10)
+        };
+    }
 
-    // Obtener calles únicas del padrón aplicando el filtro de circuito si corresponde
-    const calles = [...new Set(
-    PADRON
-        .filter(a => {
-        if (!filterCircuito) return true;
-        const cA = (a.circuito || a.Circuito || '').toString().trim();
-        return cA === filterCircuito;
-        })
-        .map(a => extraerCalle(a.domicilio))
-        .filter(c => c && c.includes(q))
-    )].sort();
+    return {
+        calle: d.replace(/\s+S\/N.*$/i, '').trim(),
+        numero: 0
+    };
+}
 
-    if (!calles.length) { dropdown.style.display = 'none'; return; }
+/**
+ * Obtiene la lista única de calles presentes en el padrón del usuario actual.
+ */
+function obtenerCallesDisponibles() {
+    if (typeof PADRON === 'undefined' || !Array.isArray(PADRON) || !PADRON.length) {
+        return [];
+    }
+    const callesSet = new Set();
+    PADRON.forEach(a => {
+        const { calle } = parsearDomicilio(a.domicilio);
+        if (calle && calle.length > 1) {
+            callesSet.add(calle);
+        }
+    });
+    return Array.from(callesSet).sort((a, b) => a.localeCompare(b, 'es'));
+}
 
-    dropdown.innerHTML = calles.map(c =>
-    `<div onclick="seleccionarCalle('${c.replace(/'/g, "\\'")}')"
-        style="padding:10px 14px;cursor:pointer;font-size:0.9rem;border-bottom:1px solid var(--gray-100);"
-        onmouseover="this.style.background='var(--celeste-xpale)'"
-        onmouseout="this.style.background='white'">${c}</div>`
-    ).join('');
+/**
+ * Busca coincidencias de calles a medida que el usuario escribe.
+ */
+function buscarCalleRecorrido() {
+    const input = document.getElementById('recorridoInput');
+    const dropdown = document.getElementById('recorridoDropdown');
+    if (!input || !dropdown) return;
+
+    const q = input.value.trim().toUpperCase();
+    if (q.length < 2) {
+        dropdown.style.display = 'none';
+        return;
+    }
+
+    const todasCalles = obtenerCallesDisponibles();
+    const matches = todasCalles.filter(c => c.includes(q));
+
+    if (!matches.length) {
+        dropdown.innerHTML = '<div style="padding:10px 14px; color:var(--gray-400); font-size:0.85rem;">No se encontraron calles con ese nombre</div>';
+        dropdown.style.display = 'block';
+        return;
+    }
+
+    // Limitamos a 30 resultados para mantener fluidez
+    dropdown.innerHTML = matches.slice(0, 30).map(c => `
+        <div onclick="seleccionarCalleSugerida('${c.replace(/'/g, "\\'")}')"
+             style="padding:10px 14px; cursor:pointer; font-size:0.9rem; border-bottom:1px solid var(--gray-100); transition:background 0.15s;"
+             onmouseover="this.style.background='var(--celeste-xpale)'"
+             onmouseout="this.style.background='white'">
+            <strong>${c}</strong>
+        </div>
+    `).join('');
     dropdown.style.display = 'block';
 }
 
-function seleccionarCalle(calle) {
-    recorridoCalleActual = calle;
-    recorridoOrdenAsc = true;
-    document.getElementById('recorridoInput').value = calle;
-    document.getElementById('recorridoDropdown').style.display = 'none';
+/**
+ * Selecciona una calle del menú desplegable de sugerencias.
+ */
+function seleccionarCalleSugerida(calle) {
+    const input = document.getElementById('recorridoInput');
+    if (input) input.value = calle;
+    const dropdown = document.getElementById('recorridoDropdown');
+    if (dropdown) dropdown.style.display = 'none';
+    agregarCalle(calle);
+}
+
+/**
+ * Permite agregar la calle al presionar la tecla Enter.
+ */
+function handleRecorridoKey(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        agregarCalleDesdeInput();
+    }
+}
+
+/**
+ * Agrega la calle escrita en el input de búsqueda.
+ */
+function agregarCalleDesdeInput() {
+    const input = document.getElementById('recorridoInput');
+    const dropdown = document.getElementById('recorridoDropdown');
+    if (!input) return;
+
+    const q = input.value.trim().toUpperCase();
+    if (!q) return;
+
+    if (dropdown) dropdown.style.display = 'none';
+
+    const todasCalles = obtenerCallesDisponibles();
+    // Búsqueda exacta primero, luego parcial, o el texto ingresado
+    const coincidenciaExacta = todasCalles.find(c => c === q);
+    const calleAAgregar = coincidenciaExacta || todasCalles.find(c => c.includes(q)) || q;
+
+    agregarCalle(calleAAgregar);
+}
+
+/**
+ * Agrega una calle al conjunto de calles seleccionadas.
+ */
+function agregarCalle(nombreCalle) {
+    const paridadSelect = document.getElementById('recorridoParidadInput');
+    const paridad = paridadSelect ? paridadSelect.value : 'ambas';
+
+    const index = callesSeleccionadas.findIndex(c => c.nombre === nombreCalle);
+    if (index >= 0) {
+        // Si ya estaba agregada, actualizamos su paridad
+        callesSeleccionadas[index].paridad = paridad;
+    } else {
+        callesSeleccionadas.push({
+            nombre: nombreCalle,
+            paridad: paridad
+        });
+    }
+
+    // Limpiamos el buscador para que pueda seguir buscando más calles
+    const input = document.getElementById('recorridoInput');
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+
     renderRecorrido();
 }
 
+/**
+ * Quita una calle de la lista de seleccionadas.
+ */
+function eliminarCalle(nombreCalle) {
+    callesSeleccionadas = callesSeleccionadas.filter(c => c.nombre !== nombreCalle);
+    renderRecorrido();
+}
+
+/**
+ * Cambia la paridad (ambas/pares/impares) de una calle ya seleccionada.
+ */
+function cambiarParidadCalle(nombreCalle, nuevaParidad) {
+    const item = callesSeleccionadas.find(c => c.nombre === nombreCalle);
+    if (item) {
+        item.paridad = nuevaParidad;
+        renderRecorrido();
+    }
+}
+
+/**
+ * Vacía la lista de calles seleccionadas.
+ */
+function limpiarTodasLasCalles() {
+    callesSeleccionadas = [];
+    renderRecorrido();
+}
+
+/**
+ * Alterna el orden de numeración (ascendente / descendente).
+ */
 function toggleOrdenRecorrido() {
     recorridoOrdenAsc = !recorridoOrdenAsc;
-    document.getElementById('recorridoOrdenIcon').textContent = recorridoOrdenAsc ? '↑' : '↓';
+    const icon = document.getElementById('recorridoOrdenIcon');
+    if (icon) icon.textContent = recorridoOrdenAsc ? '↑' : '↓';
     renderRecorrido();
 }
 
+/**
+ * Renderiza los chips interactivos de las calles agregadas.
+ */
+function renderChipsCalles() {
+    const container = document.getElementById('recorridoCallesSeleccionadasContainer');
+    const chipsList = document.getElementById('recorridoChipsList');
+    if (!container || !chipsList) return;
+
+    if (!callesSeleccionadas.length) {
+        container.style.display = 'none';
+        chipsList.innerHTML = '';
+        return;
+    }
+
+    container.style.display = 'block';
+    chipsList.innerHTML = callesSeleccionadas.map(c => `
+        <div style="display:inline-flex; align-items:center; gap:8px; padding:6px 12px; background:white; border:1px solid var(--celeste-light); border-radius:20px; box-shadow:0 1px 4px rgba(0,119,182,0.08); font-size:0.85rem;">
+            <span style="font-weight:700; color:var(--celeste-dark);">${c.nombre}</span>
+            <select onchange="cambiarParidadCalle('${c.nombre.replace(/'/g, "\\'")}', this.value)"
+                    style="padding:2px 8px; font-size:0.75rem; border-radius:10px; border:1px solid var(--gray-300); background:var(--gray-50); cursor:pointer; color:var(--gray-700);">
+                <option value="ambas" ${c.paridad === 'ambas' ? 'selected' : ''}>Ambas alturas</option>
+                <option value="pares" ${c.paridad === 'pares' ? 'selected' : ''}>Solo Pares</option>
+                <option value="impares" ${c.paridad === 'impares' ? 'selected' : ''}>Solo Impares</option>
+            </select>
+            <button type="button" onclick="eliminarCalle('${c.nombre.replace(/'/g, "\\'")}')"
+                    style="background:none; border:none; color:var(--danger); cursor:pointer; font-weight:bold; font-size:0.95rem; padding:0 2px; line-height:1;"
+                    title="Quitar calle">✕</button>
+        </div>
+    `).join('');
+}
+
+/**
+ * Filtra el padrón según las calles y paridades elegidas, y genera la vista.
+ */
 function renderRecorrido() {
-    if (!recorridoCalleActual) return;
+    renderChipsCalles();
 
-    // 1. Capturar valores de los selectores de filtros
-    const filterCircuito = document.getElementById('filtCircuitoRecorrido').value;
-    const filterAcera = document.getElementById('filterAceraRecorrido').value;
-
-    // 2. Filtrar: misma calle + sin tipo de contacto + aplicar nuevos filtros de circuito y aceras
-    const afiliados = PADRON.filter(a => {
-    const calleA = extraerCalle(a.domicilio);
-    const sinContacto = !a.tipoContacto || a.tipoContacto.trim() === '';
-    
-    // Comprobación de calle y contacto
-    if (calleA !== recorridoCalleActual || !sinContacto) return false;
-
-    // FILTRO: Circuito
-    if (filterCircuito) {
-        const cA = (a.circuito || a.Circuito || '').toString().trim();
-        if (cA !== filterCircuito) return false;
-    }
-
-    // FILTRO: Altura (Par / Impar)
-    if (filterAcera !== 'todos') {
-        const num = extraerNumero(a.domicilio);
-        if (filterAcera === 'pares' && num % 2 !== 0) return false;
-        if (filterAcera === 'impares' && num % 2 === 0) return false;
-    }
-
-    return true;
-    });
-
-    // 3. Mostrar controles y contador
     const controles = document.getElementById('recorridoControles');
-    controles.style.display = 'flex';
-    document.getElementById('recorridoTitulo').textContent = recorridoCalleActual;
-    document.getElementById('recorridoContador').textContent =
-    afiliados.length
-        ? `${afiliados.length} afiliado${afiliados.length !== 1 ? 's' : ''} sin contacto registrado`
-        : 'No hay afiliados sin contacto en esta calle con los filtros seleccionados.';
+    const btnExcel = document.getElementById('recorridoBtnExcelContainer');
+    const vacio = document.getElementById('recorridoVacio');
+    const listaContainer = document.getElementById('recorridoLista');
+    const contador = document.getElementById('recorridoContador');
 
-    if (!afiliados.length) {
-    document.getElementById('recorridoLista').innerHTML =
-        '<div style="text-align:center;padding:32px;color:var(--gray-400);">✅ Todos los afiliados que cumplen con los filtros ya fueron contactados.</div>';
-    return;
+    // Si no hay calles elegidas, mostramos pantalla inicial
+    if (!callesSeleccionadas.length) {
+        if (controles) controles.style.display = 'none';
+        if (btnExcel) btnExcel.style.display = 'none';
+        if (vacio) vacio.style.display = 'block';
+        if (listaContainer) listaContainer.innerHTML = '';
+        afiliadosRecorridoActuales = [];
+        return;
     }
 
-    // 4. Agrupar por número de puerta para mostrar edificios juntos
-    const porNumero = {};
-    afiliados.forEach(a => {
-    const n = extraerNumero(a.domicilio);
-    if (!porNumero[n]) porNumero[n] = [];
-    porNumero[n].push(a);
+    if (vacio) vacio.style.display = 'none';
+
+    // Capturar filtro de estado de contacto (todos, sin contactar, contactados)
+    const filtroContactoEl = document.getElementById('recorridoFiltroContacto');
+    const filtroContacto = filtroContactoEl ? filtroContactoEl.value : 'todos';
+
+    // Mapa de calles y sus paridades
+    const mapCalles = new Map(callesSeleccionadas.map(c => [c.nombre, c.paridad]));
+
+    // Filtrar afiliados del padrón que pertenezcan a alguna de las calles
+    const padronTotal = (typeof PADRON !== 'undefined' && Array.isArray(PADRON)) ? PADRON : [];
+
+    const afiliadosFiltrados = padronTotal.filter(a => {
+        const { calle, numero } = parsearDomicilio(a.domicilio);
+        if (!mapCalles.has(calle)) return false;
+
+        const paridad = mapCalles.get(calle);
+        if (paridad === 'pares') {
+            if (numero <= 0 || numero % 2 !== 0) return false;
+        } else if (paridad === 'impares') {
+            if (numero <= 0 || numero % 2 === 0) return false;
+        }
+
+        // Filtro opcional de contacto
+        const tieneContacto = Boolean(a.tipoContacto && a.tipoContacto !== '—' && a.tipoContacto.trim() !== '');
+        if (filtroContacto === 'sin_contacto' && tieneContacto) return false;
+        if (filtroContacto === 'contactados' && !tieneContacto) return false;
+
+        return true;
     });
 
-    // 5. Convertir el objeto agrupado a un Array y ORDENAR los grupos según 'recorridoOrdenAsc'
-    const gruposOrdenados = Object.entries(porNumero);
-    gruposOrdenados.sort((a, b) => {
-    const numA = parseInt(a[0], 10);
-    const numB = parseInt(b[0], 10);
-    return recorridoOrdenAsc ? numA - numB : numB - numA;
+    // Ordenamiento por calle y altura
+    afiliadosFiltrados.sort((a, b) => {
+        const domA = parsearDomicilio(a.domicilio);
+        const domB = parsearDomicilio(b.domicilio);
+
+        const compCalle = domA.calle.localeCompare(domB.calle, 'es');
+        if (compCalle !== 0) return compCalle;
+
+        return recorridoOrdenAsc ? domA.numero - domB.numero : domB.numero - domA.numero;
     });
 
-    // 6. Generar el HTML final respetando el orden correcto
-    const html = gruposOrdenados.map(([num, lista]) => `
-    <div style="margin-bottom:8px;">
-        <div style="font-size:0.75rem;font-weight:700;color:var(--gray-400);text-transform:uppercase;
-                    letter-spacing:0.05em;padding:4px 0;border-bottom:1px solid var(--gray-100);margin-bottom:4px;">
-        N° ${num}
+    afiliadosRecorridoActuales = afiliadosFiltrados;
+
+    // Mostrar barra de controles y botón de Excel
+    if (controles) controles.style.display = 'flex';
+    if (btnExcel) btnExcel.style.display = afiliadosFiltrados.length ? 'block' : 'none';
+
+    if (contador) {
+        const cantCalles = callesSeleccionadas.length;
+        const textoCalles = `${cantCalles} calle${cantCalles !== 1 ? 's' : ''}`;
+        contador.textContent = afiliadosFiltrados.length
+            ? `📍 ${afiliadosFiltrados.length} afiliado${afiliadosFiltrados.length !== 1 ? 's' : ''} en ${textoCalles}`
+            : `No se encontraron afiliados en ${textoCalles} con los filtros seleccionados.`;
+    }
+
+    if (!afiliadosFiltrados.length) {
+        listaContainer.innerHTML = `
+            <div style="text-align:center; padding:32px; color:var(--gray-500); background:white; border-radius:var(--radius-sm); border:1px dashed var(--gray-300);">
+                🔍 No hay afiliados para mostrar en las calles seleccionadas con el filtro actual.
+            </div>
+        `;
+        return;
+    }
+
+    // Agrupación por calle y altura
+    const porCalleYNumero = {};
+    afiliadosFiltrados.forEach(a => {
+        const { calle, numero } = parsearDomicilio(a.domicilio);
+        const key = `${calle}___${numero}`;
+        if (!porCalleYNumero[key]) {
+            porCalleYNumero[key] = { calle, numero, items: [] };
+        }
+        porCalleYNumero[key].items.push(a);
+    });
+
+    const grupos = Object.values(porCalleYNumero);
+
+    const html = grupos.map(g => `
+        <div style="margin-bottom:12px; background:white; border:1px solid var(--gray-200); border-radius:var(--radius-sm); padding:10px 14px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-size:0.8rem; font-weight:700; color:var(--celeste-dark); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+                <span>📍 ${g.calle} ${g.numero > 0 ? g.numero : 'S/N'}</span>
+                <span class="badge ${g.numero > 0 ? (g.numero % 2 === 0 ? 'badge-blue' : 'badge-purple') : 'badge-gray'}">
+                    ${g.numero > 0 ? (g.numero % 2 === 0 ? 'Par' : 'Impar') : 'S/N'} · ${g.items.length} persona${g.items.length !== 1 ? 's' : ''}
+                </span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+                ${g.items.map(a => {
+                    const contactado = a.tipoContacto && a.tipoContacto !== '—' && a.tipoContacto.trim() !== '';
+                    const badgeClass = contactado ? 'badge-green' : 'badge-yellow';
+                    const badgeText = contactado ? a.tipoContacto : 'Sin contacto';
+                    return `
+                        <div onclick="openModal(${a.id})"
+                             style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:var(--gray-50); border:1px solid var(--gray-200); border-radius:6px; cursor:pointer; transition:all 0.15s;"
+                             onmouseover="this.style.background='var(--celeste-xpale)'; this.style.borderColor='var(--celeste)'"
+                             onmouseout="this.style.background='var(--gray-50)'; this.style.borderColor='var(--gray-200)'">
+                            <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
+                                <div style="width:32px; height:32px; border-radius:50%; background:var(--celeste-pale); color:var(--celeste-dark); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:0.85rem; flex-shrink:0;">
+                                    ${(a.apellido || '?').charAt(0)}
+                                </div>
+                                <div style="flex:1; min-width:0;">
+                                    <div style="font-weight:600; font-size:0.88rem; color:var(--gray-900); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                        ${a.apellido}, ${a.nombre}
+                                    </div>
+                                    <div style="font-size:0.76rem; color:var(--gray-600); display:flex; gap:8px; flex-wrap:wrap;">
+                                        <span>DNI: <strong>${a.dni}</strong></span>
+                                        ${a.pisoDpto && a.pisoDpto !== '—' ? `<span>· ${a.pisoDpto}</span>` : ''}
+                                        ${a.circuito && a.circuito !== '—' ? `<span>· Circuito ${a.circuito}</span>` : ''}
+                                        ${a.telefono && a.telefono !== '—' ? `<span>· 📞 ${a.telefono}</span>` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                                <span class="badge ${badgeClass}" style="font-size:0.7rem;">${badgeText}</span>
+                                <span style="color:var(--gray-400); font-size:1.1rem; line-height:1;">›</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
         </div>
-        ${lista.map(a => `
-        <div onclick="openModal(${a.id})"
-            style="display:flex;align-items:center;gap:12px;padding:10px 12px;
-                    background:white;border:1px solid var(--gray-200);border-radius:var(--radius-sm);
-                    margin-bottom:4px;cursor:pointer;transition:all 0.15s;"
-            onmouseover="this.style.background='var(--celeste-xpale)';this.style.borderColor='var(--celeste)'"
-            onmouseout="this.style.background='white';this.style.borderColor='var(--gray-200)'">
-            <div style="width:36px;height:36px;background:var(--celeste-pale);border-radius:50%;
-                        display:flex;align-items:center;justify-content:center;
-                        font-weight:700;color:var(--celeste-dark);font-size:0.85rem;flex-shrink:0;">
-            ${a.apellido.charAt(0)}
-            </div>
-            <div style="flex:1;min-width:0;">
-            <div style="font-weight:600;font-size:0.9rem;color:var(--gray-800);">
-                ${a.apellido}, ${a.nombre}
-            </div>
-            <div style="font-size:0.78rem;color:var(--gray-500);">
-                DNI ${a.dni} · ${a.domicilio}
-            </div>
-            </div>
-            <div style="color:var(--gray-300);font-size:1rem;">›</div>
-        </div>
-        `).join('')}
-    </div>
     `).join('');
 
-    document.getElementById('recorridoLista').innerHTML = html;
+    listaContainer.innerHTML = html;
+}
+
+/**
+ * Descarga los afiliados actualmente listados en un archivo Excel (.xlsx).
+ */
+function descargarRecorridoXLSX() {
+    if (!afiliadosRecorridoActuales || !afiliadosRecorridoActuales.length) {
+        alert('No hay afiliados en el recorrido para descargar.');
+        return;
+    }
+
+    if (typeof XLSX === 'undefined') {
+        alert('La librería para exportar a Excel no está disponible.');
+        return;
+    }
+
+    const rows = afiliadosRecorridoActuales.map(a => {
+        const dom = parsearDomicilio(a.domicilio);
+        return {
+            "DNI": a.dni || '',
+            "Apellido": a.apellido || '',
+            "Nombre": a.nombre || '',
+            "Calle": dom.calle || '',
+            "Altura": dom.numero > 0 ? dom.numero : '',
+            "Domicilio Completo": a.domicilio || '',
+            "Piso / Dpto": a.pisoDpto || a.piso_dpto || '',
+            "Código Postal": a.cp || '',
+            "Circuito": a.circuito || '',
+            "Barrio": a.barrio || '',
+            "Comuna": a.comuna || '',
+            "Teléfono": a.telefono || '',
+            "Teléfono Alternativo": a.telalt || a.telefono_alternativo || '',
+            "Mail": a.mail || '',
+            "Género": a.genero || '',
+            "Fecha Nacimiento": a.nacimiento || a.fecha_nacimiento || '',
+            "Profesión": a.profesion || '',
+            "Novedad": a.novedad || '',
+            "Resultado Contacto": a.tipoContacto || '',
+            "Último Contacto": a.ultimoContacto || '',
+            "Operador": a.operador || '',
+            "Organización": a.organizacion || '',
+            "Observaciones": a.observaciones || ''
+        };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Recorrido");
+
+    const ahora = new Date();
+    const fechaStr = `${ahora.getFullYear()}${String(ahora.getMonth() + 1).padStart(2, '0')}${String(ahora.getDate()).padStart(2, '0')}_${String(ahora.getHours()).padStart(2, '0')}${String(ahora.getMinutes()).padStart(2, '0')}`;
+
+    XLSX.writeFile(wb, `recorrido_calles_${fechaStr}.xlsx`);
 }

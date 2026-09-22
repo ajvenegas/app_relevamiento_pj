@@ -56,6 +56,7 @@ class Afiliado(Base):
     
     # Relación: Un afiliado tiene muchos seguimientos
     seguimientos = relationship("Seguimiento", back_populates="afiliado", cascade="all, delete-orphan")
+    militantes = relationship("Militante", back_populates="afiliado", cascade="all, delete-orphan")
 
 # 4. Tabla de Seguimientos (Historial de contactos)
 class Seguimiento(Base):
@@ -103,3 +104,19 @@ class Basica(Base):
     direccion = Column(String, nullable=False)
     barrio = Column(String, nullable=False)
     nombre_de_usuario = Column(String, unique=True, nullable=False)
+
+    militantes = relationship("Militante", back_populates="basica", cascade="all, delete-orphan")
+
+class Militante(Base):
+    __tablename__ = "militantes"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    afiliado_id = Column(Integer, ForeignKey("afiliados.id"), nullable=False)
+    basica_id = Column(Integer, ForeignKey("basicas.id"), nullable=False)
+
+    afiliado = relationship("Afiliado", back_populates="militantes")
+    basica = relationship("Basica", back_populates="militantes")
+
+    
+    

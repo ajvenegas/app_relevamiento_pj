@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="js/html2pdf.bundle.min.js"></script>
   <script src="js/config.js" defer></script>
   <script src="js/charts.js" defer></script>
   <script src="js/padron.js" defer></script>
@@ -61,7 +62,7 @@
     <!-- HERO CON STATS -->
     <div class="hero">
       <div class="hero-title">Sistema de Relevamiento Territorial</div>
-      <div class="hero-sub" id="titulo-comuna">Partido Justicialista · Cargando...</div>
+      <div class="hero-sub" id="titulo">Partido Justicialista · Cargando...</div>
       <div class="stats-grid" id="heroStats"></div>
     </div>
 
@@ -196,11 +197,15 @@
         <select class="filter-select" id="filtContacto" onchange="filterPadron()">
           <option value="">Todos los contactos</option>
           <option value="sin_contacto">Sin contacto</option>
-          <option value="NO RESPONDIÓ PERO DEJAMOS LA CARTA">No respondió</option>
-          <option value="PUDIMOS CONTACTAR (MALA RECEPCIÓN)">Mala recepción</option>
-          <option value="PUDIMOS CONTACTAR (BUENA RECEPCIÓN)">Buena recepción</option>
-          <option value="NO VIVE MÁS ACÁ">No vive más acá</option>
-          <option value="ENTREGAMOS CARNET">Entregamos carnet</option>
+          <option value="Contactado – buena recepción">Contactado – buena recepción</option>
+          <option value="Contactado – mala recepción">Contactado – mala recepción</option>
+          <option value="No respondió – dejamos carta">No respondió – dejamos carta</option>
+          <option value="No respondió – no dejamos nada">No respondió – no dejamos nada</option>
+          <option value="No vive más ahí / se mudó">No vive más ahí / se mudó</option>
+          <option value="Dirección incorrecta / no ubicado">Dirección incorrecta / no ubicado</option>
+          <option value="Fallecido/a">Fallecido/a</option>
+          <option value="No está afiliado (según la persona)">No está afiliado (según la persona)</option>
+          <option value="Se desafilió / pidió baja">Se desafilió / pidió baja</option>
         </select>
         <button class="btn btn-secondary btn-sm" onclick="clearFilters()">✕ Limpiar</button>
       </div>
@@ -280,26 +285,191 @@
   <!-- ===================== PAGE: EXPORTAR ===================== -->
   <div class="app-page" id="page-exportar">
     <div class="card">
-      <div class="card-title">📥 Exportar y Reportes</div>
-      <div class="two-col">
-        <div style="background:var(--celeste-xpale); border-radius:var(--radius-sm); padding:24px; text-align:center;">
-          <div style="font-size:2.5rem; margin-bottom:12px;">📊</div>
-          <div
-            style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:1.1rem; color:var(--celeste-dark); margin-bottom:8px;">
-            Padrón Completo con Seguimientos</div>
-          <div style="font-size:0.85rem; color:var(--gray-600); margin-bottom:16px;">Exporta el padrón actualizado con
-            todos los registros de seguimiento en formato Excel.</div>
-          <button class="btn btn-success" onclick="exportarPadronXLSX()">⬇️ Descargar XLSX</button>
+      <div class="card-title">📥 Exportar Padrón y Reportes</div>
+      <p style="font-size:0.9rem; color:var(--gray-600); margin-bottom:24px;">
+        Descargá la información del padrón en formato Excel (.xlsx) o generá un reporte estadístico en PDF con los KPIs y gráficos de tu panel.
+      </p>
+
+      <div class="two-col" style="align-items: stretch; gap: 20px;">
+        
+        <!-- CARD 1: EXCEL / XLSX -->
+        <div style="background:var(--celeste-xpale); border: 1.5px solid var(--celeste-pale); border-radius:var(--radius-sm); padding:24px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+              <div style="font-size:2.2rem;">📊</div>
+              <div>
+                <div style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:1.3rem; color:var(--celeste-dark);">
+                  Descargar Padrón en Excel (.xlsx)
+                </div>
+                <div style="font-size:0.85rem; color:var(--gray-600); margin-top:2px;">
+                  Exportá los afiliados de tu jurisdicción seleccionando columnas personalizadas y modo de seguimientos.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-success" id="btnAbrirModalXLSX" onclick="abrirModalExportXLSX()" style="width:100%; justify-content:center; padding:12px; font-weight:700; font-size:0.95rem; margin-top:20px;">
+            ⬇️ Descargar XLSX
+          </button>
         </div>
-        <div style="background:#FFF7ED; border-radius:var(--radius-sm); padding:24px; text-align:center;">
-          <div style="font-size:2.5rem; margin-bottom:12px;">📄</div>
-          <div
-            style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:1.1rem; color:#C2410C; margin-bottom:8px;">
-            Reporte de Estadísticas PDF</div>
-          <div style="font-size:0.85rem; color:var(--gray-600); margin-bottom:16px;">Genera un reporte con estadísticas
-            de cobertura territorial y seguimiento.</div>
-          <button class="btn btn-danger" onclick="exportarEstadisticasPDF()">⬇️ Descargar PDF</button>
+
+        <!-- CARD 2: REPORTE PDF -->
+        <div style="background:#FFF7ED; border: 1.5px solid #FED7AA; border-radius:var(--radius-sm); padding:24px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+              <div style="font-size:2.2rem;">📄</div>
+              <div>
+                <div style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:1.3rem; color:#C2410C;">
+                  Reporte de Estadísticas en PDF
+                </div>
+                <div style="font-size:0.85rem; color:var(--gray-600); margin-top:2px;">
+                  Descargá directamente un archivo PDF con los indicadores clave (KPIs) y gráficos del panel territorial.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-danger" id="btnDescargarPDF" onclick="exportarEstadisticasPDF()" style="width:100%; justify-content:center; padding:12px; font-weight:700; font-size:0.95rem; margin-top:20px;">
+            ⬇️ Descargar PDF
+          </button>
         </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EXPORTAR XLSX -->
+  <div class="modal-overlay" id="modalExportXLSX" onclick="if(event.target===this)cerrarModalExportXLSX()">
+    <div class="modal" style="max-width:660px;">
+      <div class="modal-header">
+        <div class="modal-title">📊 Opciones de Exportación a Excel (.xlsx)</div>
+        <button class="modal-close" onclick="cerrarModalExportXLSX()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:20px;">
+        
+        <!-- SECCIÓN SEGUIMIENTOS -->
+        <div class="modal-section" style="margin-bottom:18px;">
+          <div class="modal-section-title" style="font-weight:700; font-size:0.92rem; color:var(--gray-800); margin-bottom:8px;">
+            📝 Seguimientos (contactos):
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px; font-size:0.85rem; color:var(--gray-700);">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="radio" name="exportSeguimiento" value="ultimo" checked>
+              <span><strong>El último seguimiento</strong> (un registro por afiliado con su contacto más reciente)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="radio" name="exportSeguimiento" value="todos">
+              <span><strong>Todos los seguimientos</strong> (padrón con contactos e historial completo en hoja separada)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="radio" name="exportSeguimiento" value="ninguno">
+              <span><strong>Ninguno</strong> (solo datos del afiliado, sin columnas de contacto)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- SECCIÓN COLUMNAS -->
+        <div class="modal-section" style="margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:6px;">
+            <div class="modal-section-title" style="font-weight:700; font-size:0.92rem; color:var(--gray-800); margin:0;">
+              📋 Selección de Columnas:
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="seleccionarTodasColumnas()" style="font-size:0.75rem; padding:4px 10px;">✓ Todas</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="soloObligatoriasColumnas()" style="font-size:0.75rem; padding:4px 10px;">✕ Solo obligatorias</button>
+            </div>
+          </div>
+
+          <!-- Grid de columnas -->
+          <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap:8px; font-size:0.83rem;">
+            <!-- OBLIGATORIAS (DNI, Apellido, Nombre, Comuna, Barrio, Domicilio, Piso/Dpto) -->
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="dni" checked disabled>
+              <span><strong>DNI</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="apellido" checked disabled>
+              <span><strong>Apellido</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="nombre" checked disabled>
+              <span><strong>Nombre</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="comuna" checked disabled>
+              <span><strong>Comuna</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="barrio" checked disabled>
+              <span><strong>Barrio</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="domicilio" checked disabled>
+              <span><strong>Domicilio</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; color:var(--gray-700);">
+              <input type="checkbox" class="col-checkbox col-mandatory" value="piso_dpto" checked disabled>
+              <span><strong>Piso / Dpto</strong> <span style="color:var(--celeste-dark); font-size:0.72rem;">(obligatorio)</span></span>
+            </label>
+
+            <!-- OPCIONALES (ID ahora es opcional) -->
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="id">
+              <span>ID</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="circuito" checked>
+              <span>Circuito</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="genero" checked>
+              <span>Género</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="fecha_nacimiento" checked>
+              <span>Fecha nacimiento</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="fecha_afiliacion" checked>
+              <span>Fecha afiliación</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="profesion" checked>
+              <span>Profesión</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="novedad">
+              <span>Novedad</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="cp" checked>
+              <span>Código Postal</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="telefono" checked>
+              <span>Teléfono</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="telefono_alternativo">
+              <span>Tel. alternativo</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="mail" checked>
+              <span>Correo electrónico</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="tipo_documento">
+              <span>Tipo documento</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+      <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px; padding:16px 20px; border-top:1px solid var(--gray-200);">
+        <button type="button" class="btn btn-secondary" onclick="cerrarModalExportXLSX()">Cancelar</button>
+        <button type="button" class="btn btn-success" id="btnDescargarXLSX" onclick="exportarPadronXLSX()">
+          ⬇️ Generar y Descargar Excel
+        </button>
       </div>
     </div>
   </div>

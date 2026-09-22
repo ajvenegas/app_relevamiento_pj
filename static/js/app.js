@@ -28,7 +28,7 @@ function showPage(name) {
     
     if (name === 'asignar-circuitos') renderAsignarCircuito();
     if (name === 'padron') renderPadron(); 
-    if (name === 'recorrido') initRecorrido();   
+    if (name === 'recorrido') initRecorrido();
     if (name === 'mapa') renderMapa();
     
     // 5. Menú móvil
@@ -36,6 +36,13 @@ function showPage(name) {
     if (navTabsContainer) {
         navTabsContainer.classList.remove('open');
     }
+    updateBottomNav(name);
+}
+
+function updateBottomNav(name) {
+    document.querySelectorAll('.bottomnav-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('bn' + name.charAt(0).toUpperCase() + name.slice(1));
+    if (btn) btn.classList.add('active');
 }
 
 function toggleMobileNav() {
@@ -152,19 +159,19 @@ async function cargarDatos() {
                 profesion:      afiliado.profesion || '—',
                 afiliacion:     afiliado.fecha_afiliacion || '—',
                 
-                organizacion:   ultimoSeguimiento?.organizacion_observada || '—',
+                organizacion:   ultimoSeguimiento?.organizacion || ultimoSeguimiento?.organizacion_observada || '—',
                 observaciones:  ultimoSeguimiento?.observaciones || '—',
-                quiereCarnet:   ultimoSeguimiento?.quiere_carnet_actualizado || '—',
-                operador:       ultimoSeguimiento?.operador || '—',
+                quiereCarnet:   ultimoSeguimiento?.estado_carnet || ultimoSeguimiento?.quiere_carnet_actualizado || '—',
+                operador:       ultimoSeguimiento?.quien_cargo || ultimoSeguimiento?.operador || '—',
                 fechaCarga:     ultimoSeguimiento?.fecha || '—',
-                tipoContacto:   ultimoSeguimiento?.tipo_contacto || '—',
+                tipoContacto:   ultimoSeguimiento?.resultado_contacto || ultimoSeguimiento?.tipo_contacto || '—',
                 
                 pisoDpto:       afiliado.piso_dpto || '—',
                 cp:             afiliado.cp || '—',
                 
                 ultimoContacto: ultimoSeguimiento?.fecha || null,
-                ultimoTipo:     ultimoSeguimiento?.tipo_contacto || null,
-                ultimoOperador: ultimoSeguimiento?.operador || null,
+                ultimoTipo:     ultimoSeguimiento?.resultado_contacto || ultimoSeguimiento?.tipo_contacto || null,
+                ultimoOperador: ultimoSeguimiento?.quien_cargo || ultimoSeguimiento?.operador || null,
                 
                 seguimientos:   listaSeguimientos.map(s => ({
                     fecha:                      s.fecha || '',                     // Antes leías s.fechaCarga
@@ -209,10 +216,17 @@ async function cargarDatos() {
             cache: 'no-store'
         });
         if(resUser.ok){
-            const userData = await resUser.json()
-            const texto_en_pantalla = userData.comuna === 0 ? 'Partido Justicialista · CABA' : 'Partido Justicialista · Comuna ' + userData.comuna;
+            const userData = await resUser.json();
+            let texto_en_pantalla;
+            if (userData.comuna == 0){
+                texto_en_pantalla =  'Partido Justicialista · CABA';
+            } else if(userData.comuna != 0 && !userData.es_basica){
+                texto_en_pantalla = 'Partido Justicialista · Comuna ' + userData.comuna;
+            } else {
+                texto_en_pantalla = 'Partido Justicialista · ' + userData.nombre;
+            }
     
-            const elemTitulo = document.getElementById('titulo-comuna');
+            const elemTitulo = document.getElementById('titulo');
             if(elemTitulo){
                 elemTitulo.textContent = texto_en_pantalla;
             }

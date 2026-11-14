@@ -1,0 +1,8 @@
+# Si definís DOMAIN en tu archivo .env (ej: DOMAIN=relevamiento.tudominio.com),
+# Caddy usará ese dominio y gestionará automáticamente el certificado SSL con Let's Encrypt.
+# Si no está definido, usará "localhost" con un certificado local autofirmado para pruebas.
+
+{$DOMAIN:localhost} {
+    encode gzip zstd
+    reverse_proxy web:8000
+}

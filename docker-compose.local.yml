@@ -1,0 +1,14 @@
+# Override para desarrollo LOCAL:
+# Uso: docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+services:
+  web:
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./static:/app/static:ro
+      - ./main.py:/app/main.py:ro
+      - ./models.py:/app/models.py:ro
+      - ./config.py:/app/config.py:ro
+      - ./database.py:/app/database.py:ro
+    command: sh -c "uvicorn main:app --host 0.0.0.0 --port 8000 --reload --proxy-headers --forwarded-allow-ips='*'"

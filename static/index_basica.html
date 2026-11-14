@@ -5,16 +5,16 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Barlow:wght@300;400;500;600&amp;display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261112_4">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <script src="js/html2pdf.bundle.min.js"></script>
-  <script src="js/config.js" defer></script>
-  <script src="js/charts.js" defer></script>
-  <script src="js/consulta.js" defer></script>
-  <script src="js/padron.js" defer></script>
-  <script src="js/recorrido.js" defer></script>
-  <script src="js/app.js" defer></script>
+  <script src="js/config.js?v=20261112_4" defer></script>
+  <script src="js/charts.js?v=20261112_4" defer></script>
+  <script src="js/consulta.js?v=20261112_4" defer></script>
+  <script src="js/padron.js?v=20261112_4" defer></script>
+  <script src="js/recorrido.js?v=20261112_4" defer></script>
+  <script src="js/app.js?v=20261112_4" defer></script>
 
   <!-- NAV -->
   <nav class="topnav">
@@ -23,6 +23,7 @@
     </div>
     <div class="nav-tabs" id="navTabs">
       <button class="nav-tab active" onclick="showPage('inicio')">🏠 Inicio</button>
+      <button class="nav-tab" onclick="showPage('padron')">👥 Padrón</button>
       <button class="nav-tab" onclick="showPage('recorrido')">🗺️ Recorrido</button>
       <button class="nav-tab" onclick="showPage('consulta')">🔍 Consulta</button>
       <button class="nav-tab" onclick="showPage('exportar')">📥 Exportar</button>
@@ -35,6 +36,9 @@
   <div class="bottomnav" id="bottomNav">
     <button class="bottomnav-btn active" id="bnInicio" onclick="showPage('inicio');updateBottomNav('inicio')">
       <span class="icon">🏠</span>Inicio
+    </button>
+        <button class="bottomnav-btn active" id="bnPadron" onclick="showPage('padron');updateBottomNav('padron')">
+      <span class="icon">👥</span>Padrón
     </button>
     <button class="bottomnav-btn" id="bnRecorrido" onclick="showPage('recorrido');updateBottomNav('recorrido')">
       <span class="icon">🗺️</span>Recorrido
@@ -59,8 +63,10 @@
 
     <!-- TABS -->
     <div class="tabs-container">
-      <button class="tab-btn active" onclick="cambiarTab('padron', event)">1. Padrón de la comuna</button>
-      <button class="tab-btn" onclick="cambiarTab('gestion', event)">2. Gestión de contacto</button>
+      <div class="tabs-buttons">
+        <button class="tab-btn active" onclick="cambiarTab('padron', event)">1. Padrón de la comuna</button>
+        <button class="tab-btn" onclick="cambiarTab('gestion', event)">2. Gestión de contacto</button>
+      </div>
     </div>
 
     <!-- TAB ESTADÍSTICAS DE PADRÓN DE LA COMUNA -->
@@ -173,15 +179,15 @@
           <table>
             <thead>
               <tr>
-                <th style="width: 24%;">Apellido y Nombre</th>
-                <th style="width: 10%;">DNI</th>
-                <th style="width: 16%;">Domicilio</th>
-                <th style="width: 10%;">Depto.</th>
+                <th style="width: 22%;">Apellido y Nombre</th>
+                <th style="width: 8%;">DNI</th>
+                <th style="width: 16.5%;">Domicilio</th>
+                <th style="width: 11.5%;">Depto.</th>
                 <th style="width: 12%;">Barrio</th>
-                <th style="width: 4%;">Circuito</th>
-                <th style="width: 10%;">Último contacto</th>
-                <th style="width: 8%;">Org.</th>
-                <th style="width: 6%;">Acción</th>
+                <th style="width: 4.5%;">Circuito</th>
+                <th style="width: 11%;">Último contacto</th>
+                <th style="width: 9.5%;">Org.</th>
+                <th style="width: 5%;">Acción</th>
               </tr>
             </thead>
             <tbody id="padronBody"></tbody>
@@ -370,6 +376,18 @@
               <input type="checkbox" class="col-checkbox col-optional" value="tipo_documento">
               <span>Tipo documento</span>
             </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="organizacion" checked>
+              <span>Organización</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="referencia_gremial" checked>
+              <span>Referencia gremial</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="grupo">
+              <span>Grupo (padrón)</span>
+            </label>
           </div>
         </div>
 
@@ -395,18 +413,18 @@
         </div>
       </div>
       <p style="font-size:0.88rem;color:var(--gray-600);margin-bottom:16px;">
-        Buscá y agregá una o más calles para ver los afiliados de tu recorrido. Podés elegir ver ambas alturas, solo pares o solo impares, y descargar el resultado en Excel.
+        Buscá y agregá una o más calles para ver los afiliados de tu recorrido. Podés filtrar por rango de alturas (ej: del 800 al 1200), elegir pares o impares, agregar distintos tramos de una misma calle y descargar el resultado en Excel.
       </p>
 
-      <!-- Buscador y selector de paridad -->
-      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; position:relative;">
-        <div style="flex:2; min-width:240px; position:relative;">
+      <!-- Buscador, rango de alturas y selector de paridad -->
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; position:relative; align-items:stretch;">
+        <div style="flex:2; min-width:220px; position:relative;">
           <input id="recorridoInput" class="filter-input"
-            placeholder="🔍 Escribí el nombre de la calle (ej: Cochabamba, Perú...)"
+            placeholder="🔍 Escribí el nombre de la calle (ej: Defensa, Perú...)"
             oninput="buscarCalleRecorrido()"
             onkeydown="handleRecorridoKey(event)"
             autocomplete="off"
-            style="width:100%;font-size:0.95rem;padding:10px 14px;box-sizing:border-box;">
+            style="width:100%; height:42px; font-size:0.95rem; padding:10px 14px; box-sizing:border-box;">
           
           <div id="recorridoDropdown" style="
             display:none;position:absolute;top:100%;left:0;right:0;
@@ -415,24 +433,41 @@
           </div>
         </div>
 
-        <div style="flex:1; min-width:180px;">
-          <select id="recorridoParidadInput" class="filter-select" style="width:100%; height:100%; min-height:42px;">
+        <div style="display:flex; align-items:center; gap:6px; flex:1.2; min-width:210px;">
+          <input id="recorridoDesdeInput" type="number" min="0" step="1" class="filter-input"
+            placeholder="Desde (ej: 800)"
+            oninput="ocultarMensajeRecorrido()"
+            onkeydown="handleRecorridoKey(event)"
+            style="min-width:0; width:100%; flex:1; height:42px; padding:8px 10px; font-size:0.88rem; box-sizing:border-box;">
+          <span style="color:var(--gray-400); font-weight:600; font-size:0.85rem; user-select:none;">a</span>
+          <input id="recorridoHastaInput" type="number" min="0" step="1" class="filter-input"
+            placeholder="Hasta (ej: 1200)"
+            oninput="ocultarMensajeRecorrido()"
+            onkeydown="handleRecorridoKey(event)"
+            style="min-width:0; width:100%; flex:1; height:42px; padding:8px 10px; font-size:0.88rem; box-sizing:border-box;">
+        </div>
+
+        <div style="flex:1; min-width:170px;">
+          <select id="recorridoParidadInput" class="filter-select" style="width:100%; height:42px;">
             <option value="ambas">Ambas (Pares e Impares)</option>
             <option value="pares">Solo Pares</option>
             <option value="impares">Solo Impares</option>
           </select>
         </div>
 
-        <button type="button" class="btn btn-primary" onclick="agregarCalleDesdeInput()" style="padding:10px 18px; white-space:nowrap;">
+        <button type="button" class="btn btn-primary" onclick="agregarCalleDesdeInput()" style="height:42px; padding:10px 18px; white-space:nowrap;">
           ➕ Agregar calle
         </button>
       </div>
+
+      <!-- Mensaje de aviso / validación -->
+      <div id="recorridoErrorMsg" style="display:none; margin-bottom:14px; padding:9px 14px; border-radius:var(--radius-sm); background:#FEF3C7; border:1px solid #F59E0B; color:#92400E; font-size:0.84rem; font-weight:500;"></div>
 
       <!-- Contenedor de Calles Seleccionadas (Chips) -->
       <div id="recorridoCallesSeleccionadasContainer" style="display:none; margin-bottom:18px; padding:12px; background:var(--gray-50); border:1px solid var(--gray-200); border-radius:var(--radius-sm);">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <span style="font-size:0.8rem; font-weight:700; color:var(--gray-600); text-transform:uppercase; letter-spacing:0.5px;">
-            Calles seleccionadas:
+            Calles / tramos seleccionados:
           </span>
           <button type="button" onclick="limpiarTodasLasCalles()" style="background:none; border:none; color:var(--danger); font-size:0.78rem; cursor:pointer; font-weight:600; text-decoration:underline;">
             Quitar todas
@@ -511,6 +546,7 @@
             <div><span class="form-label">Organización</span><br><span id="mOrgPadron">—</span></div>
             <div><span class="form-label">Vínculo</span><br><span id="mVinculoPadron">—</span></div>
             <div><span class="form-label">Ref. Gremial</span><br><span id="mGremioPadron">—</span></div>
+            <div><span class="form-label">Grupo</span><br><span id="mGrupoPadron">—</span></div>
           </div>
         </div>
 
@@ -707,6 +743,11 @@
           <div class="form-row" style="margin-top: 10px;">
             <div><span class="form-label">Teléfono</span><br><span id="milTelInfo">—</span></div>
             <div><span class="form-label">Mail</span><br><span id="milMailInfo">—</span></div>
+          </div>
+          <div class="form-row" style="margin-top: 10px;">
+            <div><span class="form-label">Organización</span><br><span id="milOrgInfo">—</span></div>
+            <div><span class="form-label">Ref. Gremial</span><br><span id="milGremioInfo">—</span></div>
+            <div><span class="form-label">Grupo</span><br><span id="milGrupoInfo">—</span></div>
           </div>
         </div>
         

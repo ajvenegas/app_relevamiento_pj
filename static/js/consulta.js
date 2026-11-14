@@ -51,13 +51,22 @@ async function buscarParaMilitante() {
         document.getElementById('milCircuito').textContent = `${a.circuito || '—'} — Comuna ${a.comuna || '—'}`;
         document.getElementById('milTelInfo').textContent = a.telefono || '—';
         document.getElementById('milMailInfo').textContent = a.mail || '—';
+        const elOrg = document.getElementById('milOrgInfo');
+        if (elOrg) elOrg.textContent = a.organizacion || '—';
+        const elGremio = document.getElementById('milGremioInfo');
+        if (elGremio) elGremio.textContent = a.referencia_gremial || '—';
+        const elGrupo = document.getElementById('milGrupoInfo');
+        if (elGrupo) elGrupo.textContent = a.grupo || '—';
 
         // 2. Estado del Badge
         const statusBadge = document.getElementById('milStatusBadge');
+        const inactivaBadge = (a.activo === false)
+            ? `<span style="background-color: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; padding: 5px 10px; border-radius: 4px; font-weight: 700; font-size: 0.82rem; margin-right: 6px;">⚠️ INACTIVA</span>`
+            : '';
         if (data.es_militante) {
-            statusBadge.innerHTML = `<span style="background-color: #dcfce7; color: #166534; padding: 5px 10px; border-radius: 4px; font-weight: 600; font-size: 0.85rem;">✅ Militante en ${data.basica.nombre}</span>`;
+            statusBadge.innerHTML = `${inactivaBadge}<span style="background-color: #dcfce7; color: #166534; padding: 5px 10px; border-radius: 4px; font-weight: 600; font-size: 0.85rem;">✅ Militante en ${data.basica.nombre}</span>`;
         } else {
-            statusBadge.innerHTML = `<span style="background-color: #f3f4f6; color: #4b5563; padding: 5px 10px; border-radius: 4px; font-weight: 600; font-size: 0.85rem;">Solo Padrón</span>`;
+            statusBadge.innerHTML = `${inactivaBadge}<span style="background-color: #f3f4f6; color: #4b5563; padding: 5px 10px; border-radius: 4px; font-weight: 600; font-size: 0.85rem;">Solo Padrón</span>`;
         }
 
         resultCard.style.display = 'block';

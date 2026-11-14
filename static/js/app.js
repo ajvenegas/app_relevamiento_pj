@@ -133,6 +133,10 @@ async function cargarDatos() {
             cache: 'no-store'
         })
         
+        if (res.status === 401) {
+            window.location.href = '/login';
+            return;
+        }
         if(!res.ok){
             throw new Error('Error de red o sesión expirada.')
         }
@@ -141,6 +145,24 @@ async function cargarDatos() {
         PADRON = data.map((afiliado, index) => {
             const listaSeguimientos = afiliado.seguimientos || [];
             const ultimoSeguimiento = listaSeguimientos.length > 0 ? listaSeguimientos[listaSeguimientos.length - 1] : null; 
+
+            // Buscar el último seguimiento que haya informado explícitamente organización o referencia gremial
+            let segOrg = '';
+            let segGremio = '';
+            for (let i = listaSeguimientos.length - 1; i >= 0; i--) {
+                const s = listaSeguimientos[i];
+                if (!segOrg && s.organizacion && s.organizacion.trim() !== '') {
+                    segOrg = s.organizacion.trim();
+                }
+                if (!segGremio && s.referencia_gremial && s.referencia_gremial.trim() !== '') {
+                    segGremio = s.referencia_gremial.trim();
+                }
+                if (segOrg && segGremio) break;
+            }
+
+            const orgPadron = (afiliado.organizacion || '').trim();
+            const gremioPadron = (afiliado.referencia_gremial || '').trim();
+            const grupoPadron = (afiliado.grupo || '').trim();
             
             return {
                 id:             afiliado.id || index + 1,
@@ -152,14 +174,20 @@ async function cargarDatos() {
                 comuna:         afiliado.comuna || '—',
                 domicilio:      afiliado.domicilio || '—',
                 telefono:       afiliado.telefono || '—',
-                telalt:         afiliado.telalt || '—',
+                telalt:         afiliado.telefono_alternativo || afiliado.telalt || '—',
                 mail:           afiliado.mail || '—',
-                nacimiento:     afiliado.nacimiento || '—',
+                nacimiento:     afiliado.fecha_nacimiento || afiliado.nacimiento || '—',
                 genero:         afiliado.genero || '—',
                 profesion:      afiliado.profesion || '—',
                 afiliacion:     afiliado.fecha_afiliacion || '—',
+                novedad:        afiliado.novedad || '',
+                activo:         afiliado.activo !== false,
                 
-                organizacion:   ultimoSeguimiento?.organizacion || ultimoSeguimiento?.organizacion_observada || '—',
+                organizacionPadron:      orgPadron,
+                referenciaGremialPadron: gremioPadron,
+                grupo:                   grupoPadron,
+                organizacion:            segOrg || orgPadron || '',
+                referenciaGremial:       segGremio || gremioPadron || '',
                 observaciones:  ultimoSeguimiento?.observaciones || '—',
                 quiereCarnet:   ultimoSeguimiento?.estado_carnet || ultimoSeguimiento?.quiere_carnet_actualizado || '—',
                 operador:       ultimoSeguimiento?.quien_cargo || ultimoSeguimiento?.operador || '—',
@@ -174,17 +202,20 @@ async function cargarDatos() {
                 ultimoOperador: ultimoSeguimiento?.quien_cargo || ultimoSeguimiento?.operador || null,
                 
                 seguimientos:   listaSeguimientos.map(s => ({
-                    fecha:                      s.fecha || '',                     // Antes leías s.fechaCarga
+                    fecha:                      s.fecha || '',
                     operador:                   s.quien_cargo || '',
-                    tipo:                       s.resultado_contacto || '',  // Antes leías s.tipoContacto
-                    carnet:                     s.estado_carnet || '', // Antes leías s.quiereCarnet
-                    organizacion:               s.organizacion || '',    // Antes leías s.organizacion
+                    quien_cargo:                s.quien_cargo || '',
+                    tipo:                       s.resultado_contacto || '',
+                    resultado_contacto:         s.resultado_contacto || '',
+                    carnet:                     s.estado_carnet || '',
+                    estado_carnet:              s.estado_carnet || '',
+                    organizacion:               s.organizacion || '',
                     vinculo:                    s.vinculo || '',
                     referencia_gremial:         s.referencia_gremial || '',
                     quien_atendio:              s.quien_atendio || '',
                     certificador_afiliacion:    s.certificador_afiliacion || '',
                     requiere_seguimiento:       s.requiere_seguimiento || '',
-                    telefono:                   s.telefono || '',      // Antes leías s.telefono
+                    telefono:                   s.telefono || '',
                     telefono_alt:               s.telefono_alt || '',
                     mail:                       s.mail || '',
                     observaciones:              s.observaciones || ''
@@ -219,9 +250,13 @@ async function cargarDatos() {
             const userData = await resUser.json();
             let texto_en_pantalla;
             if (userData.comuna == 0){
-                texto_en_pantalla =  'Partido Justicialista · CABA';
+                texto_en_pantalla = window.filtroComunaAdmin
+                    ? `Partido Justicialista · CABA · Comuna ${window.filtroComunaAdmin}`
+                    : 'Partido Justicialista · CABA';
             } else if(userData.comuna != 0 && !userData.es_basica){
-                texto_en_pantalla = 'Partido Justicialista · Comuna ' + userData.comuna;
+                texto_en_pantalla = window.filtroBasicaComuna
+                    ? `Partido Justicialista · Comuna ${userData.comuna} · ${window.filtroBasicaComuna.nombre}`
+                    : 'Partido Justicialista · Comuna ' + userData.comuna;
             } else {
                 texto_en_pantalla = 'Partido Justicialista · ' + userData.nombre;
             }

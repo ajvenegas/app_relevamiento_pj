@@ -5,17 +5,17 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Barlow:wght@300;400;500;600&amp;display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261112_4">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <script src="js/html2pdf.bundle.min.js"></script>
-  <script src="js/config.js" defer></script>
-  <script src="js/charts.js" defer></script>
-  <script src="js/padron.js" defer></script>
+  <script src="js/config.js?v=20261112_4" defer></script>
+  <script src="js/charts.js?v=20261112_4" defer></script>
+  <script src="js/padron.js?v=20261112_4" defer></script>
   <!-- <script src="js/recorrido.js" defer></script>-->
-  <script src="js/consulta.js" defer></script>
-  <script src="js/circuitos.js" defer></script>
-  <script src="js/app.js" defer></script>
+  <script src="js/consulta.js?v=20261112_4" defer></script>
+  <script src="js/circuitos.js?v=20261112_4" defer></script>
+  <script src="js/app.js?v=20261112_4" defer></script>
 
   <!-- NAV -->
   <nav class="topnav">
@@ -65,10 +65,20 @@
       <div class="stats-grid" id="heroStats"></div>
     </div>
 
-    <!-- TABS -->
+    <!-- TABS + FILTRO -->
     <div class="tabs-container">
-      <button class="tab-btn active" onclick="cambiarTab('padron', event)">1. Padrón de la comuna</button>
-      <button class="tab-btn" onclick="cambiarTab('gestion', event)">2. Gestión de contacto</button>
+      <div class="tabs-buttons">
+        <button class="tab-btn active" id="tabBtnPadronComuna" onclick="cambiarTab('padron', event)">1. Padrón de la comuna</button>
+        <button class="tab-btn" onclick="cambiarTab('gestion', event)">2. Gestión de contacto</button>
+      </div>
+      <div class="chart-filter-wrapper" id="comunaBasicaFilterWrapper">
+        <button type="button" class="btn-chart-filter" id="btnFiltroBasicaComuna" onclick="toggleDropdownFiltroGraficos('dropdownFiltroBasicaComuna', event)">
+          <span>🏠</span>
+          <span id="lblFiltroBasicaComuna">Filtrar por básica: Todas</span>
+          <span class="filter-caret">▾</span>
+        </button>
+        <div class="chart-filter-dropdown" id="dropdownFiltroBasicaComuna"></div>
+      </div>
     </div>
 
     <!-- TAB ESTADÍSTICAS DE PADRÓN DE LA COMUNA -->
@@ -222,15 +232,15 @@
         <table>
           <thead>
             <tr>
-              <th style="width: 24%;">Apellido y Nombre</th>
-              <th style="width: 10%;">DNI</th>
-              <th style="width: 16%;">Domicilio</th>
-              <th style="width: 10%;">Depto.</th>
+              <th style="width: 22%;">Apellido y Nombre</th>
+              <th style="width: 8%;">DNI</th>
+              <th style="width: 16.5%;">Domicilio</th>
+              <th style="width: 11.5%;">Depto.</th>
               <th style="width: 12%;">Barrio</th>
-              <th style="width: 4%;">Circuito</th>
-              <th style="width: 10%;">Último contacto</th>
-              <th style="width: 8%;">Org.</th>
-              <th style="width: 6%;">Acción</th>
+              <th style="width: 4.5%;">Circuito</th>
+              <th style="width: 11%;">Último contacto</th>
+              <th style="width: 9.5%;">Org.</th>
+              <th style="width: 5%;">Acción</th>
             </tr>
           </thead>
           <tbody id="padronBody"></tbody>
@@ -470,6 +480,18 @@
               <input type="checkbox" class="col-checkbox col-optional" value="tipo_documento">
               <span>Tipo documento</span>
             </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="organizacion" checked>
+              <span>Organización</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="referencia_gremial" checked>
+              <span>Referencia gremial</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" class="col-checkbox col-optional" value="grupo">
+              <span>Grupo (padrón)</span>
+            </label>
           </div>
         </div>
 
@@ -572,6 +594,7 @@
             <div><span class="form-label">Organización</span><br><span id="mOrgPadron">—</span></div>
             <div><span class="form-label">Vínculo</span><br><span id="mVinculoPadron">—</span></div>
             <div><span class="form-label">Ref. Gremial</span><br><span id="mGremioPadron">—</span></div>
+            <div><span class="form-label">Grupo</span><br><span id="mGrupoPadron">—</span></div>
           </div>
         </div>
 
@@ -770,6 +793,11 @@
           <div class="form-row" style="margin-top: 10px;">
             <div><span class="form-label">Teléfono</span><br><span id="milTelInfo">—</span></div>
             <div><span class="form-label">Mail</span><br><span id="milMailInfo">—</span></div>
+          </div>
+          <div class="form-row" style="margin-top: 10px;">
+            <div><span class="form-label">Organización</span><br><span id="milOrgInfo">—</span></div>
+            <div><span class="form-label">Ref. Gremial</span><br><span id="milGremioInfo">—</span></div>
+            <div><span class="form-label">Grupo</span><br><span id="milGrupoInfo">—</span></div>
           </div>
         </div>
         

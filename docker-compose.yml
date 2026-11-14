@@ -1,0 +1,50 @@
+services:
+  web:
+    build: .
+    container_name: app_relevamiento
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "8000"
+    volumes:
+      # Solo montamos la carpeta ./data (y no todo ./) para persistir la base de datos
+      # sin exponer el archivo .env ni el código fuente a escritura dentro del contenedor
+      - ./data:/app/data
+    env_file:
+      - .env  # Inyecta las variables de entorno en tiempo de ejecución desde el .env del servidor
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command: sh -c "uvicorn main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy_proxy
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file:
+      - .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+volumes:
+  caddy_data:
+  caddy_config:

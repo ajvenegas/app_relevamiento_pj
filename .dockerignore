@@ -1,0 +1,19 @@
+# Nunca incluir archivos de variables de entorno ni secretos en la imagen Docker
+.env
+.env.*
+
+# Entornos virtuales, caché y control de versiones
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+*.pyo
+
+# Datos locales, credenciales y padrones (se montan por volumen si hacen falta)
+data/
+scripts/
+padrones/
+seguimientos/
+*.xlsx
+todo

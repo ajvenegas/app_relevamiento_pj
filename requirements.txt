@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sqlalchemy
+passlib
+bcrypt==3.2.2
+pyjwt
+pydantic_settings
+pandas
+openpyxl

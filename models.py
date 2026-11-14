@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Boolean, String, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, Boolean, String, Text, DateTime, ForeignKey, inspect, text
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -40,9 +40,10 @@ class Afiliado(Base):
     fecha_afiliacion = Column(String, nullable=True)
     profesion = Column(String, nullable=True)
     novedad = Column(String, nullable=True)
+    activo = Column(Boolean, default=True, nullable=False, index=True)
     
     # Datos de locación
-    comuna = Column(Integer, nullable=True)
+    comuna = Column(Integer, index=True, nullable=True)
     barrio = Column(String, index=True, nullable=True)
     circuito = Column(Integer, index=True, nullable=True)
     domicilio = Column(String, nullable=True)
@@ -52,7 +53,12 @@ class Afiliado(Base):
     # Datos de contacto
     telefono = Column(String, nullable=True)
     telefono_alternativo = Column(String, nullable=True)
-    mail = Column(String, nullable=True)    
+    mail = Column(String, nullable=True)
+
+    # Datos de afiliación política y sindical (provenientes de padrón y actualizables desde seguimientos)
+    organizacion = Column(String, index=True, nullable=True)
+    referencia_gremial = Column(String, index=True, nullable=True)
+    grupo = Column(String, nullable=True)
     
     # Relación: Un afiliado tiene muchos seguimientos
     seguimientos = relationship("Seguimiento", back_populates="afiliado", cascade="all, delete-orphan")
@@ -65,8 +71,8 @@ class Seguimiento(Base):
     id = Column(Integer, primary_key=True, index=True)
     
     # Clave foránea que conecta con el afiliado
-    afiliado_id = Column(Integer, ForeignKey("afiliados.id"), nullable=False)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    afiliado_id = Column(Integer, ForeignKey("afiliados.id"), index=True, nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), index=True, nullable=False)
 
     # Datos temporales
     fecha = Column(DateTime, default=datetime.utcnow)   # Fecha de carga
@@ -112,11 +118,39 @@ class Militante(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
-    afiliado_id = Column(Integer, ForeignKey("afiliados.id"), nullable=False)
-    basica_id = Column(Integer, ForeignKey("basicas.id"), nullable=False)
+    afiliado_id = Column(Integer, ForeignKey("afiliados.id"), index=True, nullable=False)
+    basica_id = Column(Integer, ForeignKey("basicas.id"), index=True, nullable=False)
 
     afiliado = relationship("Afiliado", back_populates="militantes")
     basica = relationship("Basica", back_populates="militantes")
 
-    
-    
+
+def asegurar_columnas_afiliados(engine):
+    """
+    Asegura que la tabla 'afiliados' tenga las columnas organizacion,
+    referencia_gremial, grupo y activo, además de los índices necesarios en la base de datos.
+    """
+    inspector = inspect(engine)
+    if "afiliados" not in inspector.get_table_names():
+        return
+    columnas_existentes = {col["name"] for col in inspector.get_columns("afiliados")}
+    nuevas_columnas = [
+        ("organizacion", "VARCHAR(255)"),
+        ("referencia_gremial", "VARCHAR(255)"),
+        ("grupo", "VARCHAR(255)"),
+        ("activo", "BOOLEAN DEFAULT 1 NOT NULL"),
+    ]
+    indices_sql = [
+        "CREATE INDEX IF NOT EXISTS ix_afiliados_comuna ON afiliados (comuna)",
+        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo ON afiliados (activo)",
+        "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_id ON seguimientos (afiliado_id)",
+        "CREATE INDEX IF NOT EXISTS ix_seguimientos_usuario_id ON seguimientos (usuario_id)",
+        "CREATE INDEX IF NOT EXISTS ix_militantes_afiliado_id ON militantes (afiliado_id)",
+        "CREATE INDEX IF NOT EXISTS ix_militantes_basica_id ON militantes (basica_id)",
+    ]
+    with engine.begin() as conn:
+        for nombre_col, tipo_sql in nuevas_columnas:
+            if nombre_col not in columnas_existentes:
+                conn.execute(text(f"ALTER TABLE afiliados ADD COLUMN {nombre_col} {tipo_sql}"))
+        for sql_idx in indices_sql:
+            conn.execute(text(sql_idx))

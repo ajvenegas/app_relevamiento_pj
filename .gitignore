@@ -1,9 +1,13 @@
 .env
-__pycache__
-docker-compose.yml
-Dockerfile
-requirements.txt
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
 todo
 padrones/*
 scripts/*
-data/*  
+data/*
+seguimientos/*
+*.xlsx
+!UB LC.xlsx

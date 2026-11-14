@@ -1,17 +1,74 @@
 function initPadronFilters() {
 
-    const barrios = [...new Set(PADRON.map(a => a.barrio))].sort();
+    const barrios = [...new Set(PADRON.map(a => a.barrio).filter(Boolean))].sort();
     const bEl = document.getElementById('filtBarrio');
-    barrios.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bEl.appendChild(o); });
+    if (bEl) {
+        bEl.innerHTML = '<option value="">Todos los barrios</option>';
+        barrios.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bEl.appendChild(o); });
+    }
 
-    const circuitos = [...new Set(PADRON.map(a => a.circuito))].sort();
+    const circuitos = [...new Set(PADRON.map(a => a.circuito).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
     const circEl = document.getElementById('filtCircuito');
-    circuitos.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = 'Circuito ' + c; circEl.appendChild(o); });
+    if (circEl) {
+        circEl.innerHTML = '<option value="">Todos los circuitos</option>';
+        circuitos.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = 'Circuito ' + c; circEl.appendChild(o); });
+    }
+
+    const organizaciones = [...new Set(
+        PADRON.map(a => a.organizacion || a.Organizacion)
+              .filter(org => org && org !== '—')
+    )].sort();
 
     const orgEl = document.getElementById('filtOrganizacion');
     if (orgEl) {
-    const organizaciones = [...new Set(PADRON.map(a => a.organizacion || a.Organizacion).filter(Boolean))].sort();
-    organizaciones.forEach(org => { const o = document.createElement('option'); o.value = org; o.textContent = org; orgEl.appendChild(o); });
+        orgEl.innerHTML = '<option value="">Todas las organizaciones</option>';
+        organizaciones.forEach(org => { const o = document.createElement('option'); o.value = org; o.textContent = org; orgEl.appendChild(o); });
+    }
+
+    // Agregar organizaciones extra del padrón al selector del modal de seguimiento
+    const mOrgSelect = document.getElementById('mOrganizacion');
+    if (mOrgSelect) {
+        const prevGroup = mOrgSelect.querySelector('optgroup[data-padron-extra="1"]');
+        if (prevGroup) prevGroup.remove();
+        const existingOrgs = new Set([...mOrgSelect.options].map(o => o.value || o.textContent));
+        const extraOrgs = organizaciones.filter(org => !existingOrgs.has(org));
+        if (extraOrgs.length > 0) {
+            const optGroup = document.createElement('optgroup');
+            optGroup.label = 'Otras del padrón';
+            optGroup.setAttribute('data-padron-extra', '1');
+            extraOrgs.forEach(org => {
+                const o = document.createElement('option');
+                o.value = org;
+                o.textContent = org;
+                optGroup.appendChild(o);
+            });
+            mOrgSelect.appendChild(optGroup);
+        }
+    }
+
+    // Agregar referencias gremiales extra del padrón al selector del modal de seguimiento
+    const mGremioSelect = document.getElementById('mReferenciaGremial');
+    if (mGremioSelect) {
+        const prevGroup = mGremioSelect.querySelector('optgroup[data-padron-extra="1"]');
+        if (prevGroup) prevGroup.remove();
+        const gremios = [...new Set(
+            PADRON.map(a => a.referenciaGremial)
+                  .filter(g => g && g !== '—')
+        )].sort();
+        const existingGremios = new Set([...mGremioSelect.options].map(o => o.value || o.textContent));
+        const extraGremios = gremios.filter(g => !existingGremios.has(g));
+        if (extraGremios.length > 0) {
+            const optGroup = document.createElement('optgroup');
+            optGroup.label = 'Otras del padrón';
+            optGroup.setAttribute('data-padron-extra', '1');
+            extraGremios.forEach(g => {
+                const o = document.createElement('option');
+                o.value = g;
+                o.textContent = g;
+                optGroup.appendChild(o);
+            });
+            mGremioSelect.appendChild(optGroup);
+        }
     }
 
 }
@@ -61,12 +118,15 @@ function clearFilters() {
 
 async function renderPadron() {
     const total = filteredPadron.length;
-    const totalPages = Math.ceil(total / PAGE_SIZE);
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
     const start = (currentPage - 1) * PAGE_SIZE;
     const end = Math.min(start + PAGE_SIZE, total);
     const slice = filteredPadron.slice(start, end);
 
-    document.getElementById('padronInfo').textContent = `Mostrando ${start + 1}–${end} de ${total} afiliados`;
+    document.getElementById('padronInfo').textContent = total > 0
+        ? `Mostrando ${start + 1}–${end} de ${total} afiliados`
+        : 'Mostrando 0 de 0 afiliados';
 
 const tipoBadge = {
         'Contactado – buena recepción': 'badge-green',
@@ -104,13 +164,26 @@ const tipoBadge = {
             const badge = resContacto 
                 ? `<span class="badge ${tipoBadge[resContacto] || 'badge-gray'}">${tipoShort[resContacto] || resContacto}</span>` 
                 : '<span class="badge badge-gray">Sin contacto</span>';
-            const orgBadge = a.organizacion ? `<span class="badge badge-purple" title="${a.organizacion}">${a.organizacion.split(' ')[0]}</span>` : '—';
-            html += `<tr>
-            <td style="cursor:pointer; font-weight:600;" onclick="openModal(${a.id})">${a.apellido}, ${a.nombre}</td>
-            <td>${a.dni}</td>
-            <td style="font-size:0.8rem;">${a.domicilio}</td>
-            <td>${a.pisoDpto}</td>
-            <td>${a.barrio}</td>
+            const badgesAfiliacion = [];
+            if (a.organizacion && a.organizacion !== '—') {
+                const orgShort = a.organizacion.length > 18 ? a.organizacion.slice(0, 16) + '…' : a.organizacion;
+                badgesAfiliacion.push(`<span class="badge badge-purple" title="${a.organizacion}">${orgShort}</span>`);
+            }
+            if (a.referenciaGremial && a.referenciaGremial !== '—') {
+                const gremShort = a.referenciaGremial.length > 14 ? a.referenciaGremial.slice(0, 12) + '…' : a.referenciaGremial;
+                badgesAfiliacion.push(`<span class="badge badge-blue" title="Gremio: ${a.referenciaGremial}">${gremShort}</span>`);
+            }
+            const orgBadge = badgesAfiliacion.length > 0 ? badgesAfiliacion.join(' ') : '—';
+            const esInactiva = a.activo === false;
+            const rowClass = esInactiva ? ' class="row-inactiva"' : '';
+            const badgeInactiva = esInactiva ? '<span class="badge-inactiva-row">Inactiva</span>' : '';
+            const nombreCompleto = `${a.apellido}, ${a.nombre}`;
+            html += `<tr${rowClass}>
+            <td style="cursor:pointer; font-weight:600;" onclick="openModal(${a.id})" title="${nombreCompleto}${esInactiva ? ' (Inactiva)' : ''}">${nombreCompleto}${badgeInactiva}</td>
+            <td title="${a.dni}">${a.dni}</td>
+            <td style="font-size:0.8rem;" title="${a.domicilio}">${a.domicilio}</td>
+            <td title="${a.pisoDpto}">${a.pisoDpto}</td>
+            <td title="${a.barrio}">${a.barrio}</td>
             <td>${a.circuito}</td>
             <td>${badge}</td>
             <td>${orgBadge}</td>
@@ -122,23 +195,42 @@ const tipoBadge = {
         }
     });
 
-    document.getElementById('padronBody').innerHTML = html || '<tr><td colspan="8"><div class="empty-state"><div class="icon">🔍</div><p>No se encontraron afiliados</p></div></td></tr>';
+    if (slice.length > 0 && slice.length < PAGE_SIZE) {
+        const faltantes = PAGE_SIZE - slice.length;
+        for (let i = 0; i < faltantes; i++) {
+            html += '<tr class="padron-empty-row"><td colspan="9">&nbsp;</td></tr>';
+        }
+    }
 
-    // Pagination
+    document.getElementById('padronBody').innerHTML = html || `<tr style="height:${PAGE_SIZE * 46}px;"><td colspan="9" style="height:${PAGE_SIZE * 46}px; text-align:center;"><div class="empty-state"><div class="icon">🔍</div><p>No se encontraron afiliados</p></div></td></tr>`;
+
+    // Pagination con cantidad fija de botones (7 slots) para evitar desplazamientos horizontales
     let pages = '';
-    const range = 2;
     const prev = `<button class="page-btn" onclick="goPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>‹</button>`;
     const next = `<button class="page-btn" onclick="goPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''}>›</button>`;
     pages += prev;
-    for (let p = 1; p <= totalPages; p++) {
-        if (p === 1 || p === totalPages || (p >= currentPage - range && p <= currentPage + range)) {
-            pages += `<button class="page-btn ${p === currentPage ? 'active' : ''}" onclick="goPage(${p})">${p}</button>`;
-        } else if (p === currentPage - range - 1 || p === currentPage + range + 1) {
-            pages += `<span style="padding:0 4px;color:var(--gray-400)">…</span>`;
+
+    const slots = [];
+    if (totalPages <= 7) {
+        for (let p = 1; p <= totalPages; p++) slots.push(p);
+    } else if (currentPage <= 4) {
+        slots.push(1, 2, 3, 4, 5, '…', totalPages);
+    } else if (currentPage >= totalPages - 3) {
+        slots.push(1, '…', totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
+    } else {
+        slots.push(1, '…', currentPage - 1, currentPage, currentPage + 1, '…', totalPages);
+    }
+
+    for (const item of slots) {
+        if (item === '…') {
+            pages += `<span class="page-ellipsis">…</span>`;
+        } else {
+            pages += `<button class="page-btn ${item === currentPage ? 'active' : ''}" onclick="goPage(${item})">${item}</button>`;
         }
     }
+
     pages += next;
-    pages += `<span class="page-info">Pág. ${currentPage} / ${totalPages || 1}</span>`;
+    pages += `<span class="page-info">Pág. ${currentPage} / ${totalPages}</span>`;
     document.getElementById('padronPagination').innerHTML = pages;
 }
 
@@ -170,21 +262,53 @@ function openModal(id){
     selectedAfiliadoId = id;
 
     const hist = a.seguimientos || [];
-    const lastSeg = hist.length > 0 ? hist[hist.length - 1] : null;
+    const histRev = [...hist].reverse();
 
-    // Lógica de prioridad: Si hay dato en el último seguimiento, lo usamos. Si no, usamos el del padrón.
-    const telEfectivo = (lastSeg && lastSeg.telefono) 
-        ? `<span style="color:var(--primary-color); font-weight:600;">${lastSeg.telefono} 🔄</span>` 
+    const segTel = histRev.find(s => s.telefono && s.telefono.trim());
+    const segMail = histRev.find(s => s.mail && s.mail.trim());
+    const segOrg = histRev.find(s => s.organizacion && s.organizacion.trim());
+    const segVinculo = histRev.find(s => s.vinculo && s.vinculo.trim());
+    const segGremio = histRev.find(s => s.referencia_gremial && s.referencia_gremial.trim());
+
+    // Lógica de prioridad: Si hay dato en un seguimiento, lo usamos con indicador 🔄; si no, usamos el del padrón.
+    const telEfectivo = segTel
+        ? `<span style="color:var(--primary-color); font-weight:600;">${segTel.telefono} 🔄</span>`
         : (a.telefono || '—');
-    
-    const orgEfectiva = (lastSeg && lastSeg.organizacion) ? lastSeg.organizacion : (a.organizacion || '—');
-    const vinculoEfectivo = (lastSeg && lastSeg.vinculo) ? lastSeg.vinculo : '—';
-    const gremioEfectivo = (lastSeg && lastSeg.referencia_gremial) ? lastSeg.referencia_gremial : '—';
+
+    const orgEfectivaHTML = segOrg
+        ? `<span style="color:var(--primary-color); font-weight:600;" title="Actualizado por seguimiento${a.organizacionPadron ? ' (Padrón: ' + a.organizacionPadron + ')' : ''}">${segOrg.organizacion} 🔄</span>`
+        : (a.organizacionPadron || a.organizacion || '—');
+
+    const vinculoEfectivo = segVinculo ? segVinculo.vinculo : '—';
+
+    const gremioEfectivoHTML = segGremio
+        ? `<span style="color:var(--primary-color); font-weight:600;" title="Actualizado por seguimiento${a.referenciaGremialPadron ? ' (Padrón: ' + a.referenciaGremialPadron + ')' : ''}">${segGremio.referencia_gremial} 🔄</span>`
+        : (a.referenciaGremialPadron || a.referenciaGremial || '—');
 
     // 1. Llenar datos fijos y dinámicos
-    document.getElementById('modalNombre').textContent = `${a.apellido}, ${a.nombre}`;
+    const esInactiva = a.activo === false;
+    const modalNombreEl = document.getElementById('modalNombre');
+    if (modalNombreEl) {
+        modalNombreEl.innerHTML = `${a.apellido}, ${a.nombre}${esInactiva ? '<span class="modal-inactiva-badge">INACTIVA</span>' : ''}`;
+    }
+    const modalBody = document.querySelector('#modalAfiliado .modal-body');
+    if (modalBody) {
+        let bannerInactiva = document.getElementById('modalBannerInactiva');
+        if (esInactiva) {
+            if (!bannerInactiva) {
+                bannerInactiva = document.createElement('div');
+                bannerInactiva.id = 'modalBannerInactiva';
+                bannerInactiva.className = 'modal-inactiva-banner';
+                modalBody.prepend(bannerInactiva);
+            }
+            bannerInactiva.innerHTML = '<span>⚠️</span><span>INACTIVA — Esta persona ya no figura en el padrón nuevo.</span>';
+            bannerInactiva.style.display = 'flex';
+        } else if (bannerInactiva) {
+            bannerInactiva.style.display = 'none';
+        }
+    }
     document.getElementById('mDNI').textContent = a.dni;
-    document.getElementById('mMail').textContent = (lastSeg && lastSeg.mail) ? lastSeg.mail : (a.mail || '—');
+    document.getElementById('mMail').textContent = segMail ? segMail.mail : (a.mail || '—');
     document.getElementById('mDomicilio').textContent = a.domicilio;
     document.getElementById('mPisoDepto').textContent = a.pisoDpto ||  '—';
     document.getElementById('mBarrio').textContent = a.barrio;
@@ -193,15 +317,17 @@ function openModal(id){
     
     // Inyectamos los datos dinámicos
     document.getElementById('mTelefono').innerHTML = telEfectivo;
-    document.getElementById('mOrgPadron').textContent = orgEfectiva;
+    document.getElementById('mOrgPadron').innerHTML = orgEfectivaHTML;
     document.getElementById('mVinculoPadron').textContent = vinculoEfectivo;
-    document.getElementById('mGremioPadron').textContent = gremioEfectivo;
+    document.getElementById('mGremioPadron').innerHTML = gremioEfectivoHTML;
+    const mGrupoEl = document.getElementById('mGrupoPadron');
+    if (mGrupoEl) mGrupoEl.textContent = a.grupo || '—';
 
     // 2. Llenar el Historial agregando Gremio y Vínculo
     if (hist.length === 0) {
         document.getElementById('modalHistorial').innerHTML = '<p style="color:var(--gray-400); font-size:0.85rem;">Sin seguimientos registrados.</p>';
     } else {
-        document.getElementById('modalHistorial').innerHTML = [...hist].reverse().map(s => `
+        document.getElementById('modalHistorial').innerHTML = histRev.map(s => `
         <div class="historial-item">
             <div class="historial-meta">
                 <span>📅 ${formatearFecha(s.fecha)}</span>
@@ -297,6 +423,19 @@ async function guardarSeguimientoModal() {
                 if (!afiliado.seguimientos) afiliado.seguimientos = [];
                 // Le inyectamos el seguimiento que acabamos de armar
                 afiliado.seguimientos.push(payload.seguimiento);
+                if (payload.seguimiento.organizacion && payload.seguimiento.organizacion.trim()) {
+                    afiliado.organizacion = payload.seguimiento.organizacion.trim();
+                    const orgEl = document.getElementById('filtOrganizacion');
+                    if (orgEl && ![...orgEl.options].some(o => o.value === afiliado.organizacion)) {
+                        const o = document.createElement('option');
+                        o.value = afiliado.organizacion;
+                        o.textContent = afiliado.organizacion;
+                        orgEl.appendChild(o);
+                    }
+                }
+                if (payload.seguimiento.referencia_gremial && payload.seguimiento.referencia_gremial.trim()) {
+                    afiliado.referenciaGremial = payload.seguimiento.referencia_gremial.trim();
+                }
             }
             
             closeModal();
@@ -474,9 +613,16 @@ async function exportarEstadisticasPDF() {
         const isComuna = comunaNum > 0 && !esBasica;
         const isBasica = !isAdmin && !isComuna;
 
+        const comunaFiltroAdmin = isAdmin && window.filtroComunaAdmin ? window.filtroComunaAdmin : null;
+        const basicaFiltroComuna = isComuna && window.filtroBasicaComuna ? window.filtroBasicaComuna : null;
+
         let kpisData = null;
         try {
-            const resKpis = await fetch('/kpis', { cache: 'no-store' });
+            let kpisUrl = '/kpis';
+            if (comunaFiltroAdmin) kpisUrl += `?comuna=${comunaFiltroAdmin}`;
+            else if (basicaFiltroComuna?.id) kpisUrl += `?basica_id=${basicaFiltroComuna.id}`;
+
+            const resKpis = await fetch(kpisUrl, { cache: 'no-store' });
             if (resKpis.ok) kpisData = await resKpis.json();
         } catch(e) { console.warn('Error fetching /kpis:', e); }
 
@@ -484,8 +630,17 @@ async function exportarEstadisticasPDF() {
         let statsData = {};
         try {
             let statsUrl = '/estadisticas_admin';
-            if (isComuna) statsUrl = '/estadisticas_comuna';
-            if (isBasica) statsUrl = '/estadisticas_basica';
+            if (comunaFiltroAdmin) {
+                const agruparParam = window.filtroAgruparRankingAdmin === 'basica' ? '&agrupar_ranking=basica' : '';
+                statsUrl = `/estadisticas_admin?comuna=${comunaFiltroAdmin}${agruparParam}`;
+            }
+            else if (isComuna) {
+                statsUrl = basicaFiltroComuna?.id
+                    ? `/estadisticas_comuna?basica_id=${basicaFiltroComuna.id}`
+                    : '/estadisticas_comuna';
+            } else if (isBasica) {
+                statsUrl = '/estadisticas_basica';
+            }
 
             const resStats = await fetch(statsUrl, { cache: 'no-store' });
             if (resStats.ok) statsData = await resStats.json();
@@ -495,52 +650,85 @@ async function exportarEstadisticasPDF() {
         let sectionsHTML = '';
 
         if (isAdmin) {
+            const esCirc = Boolean(comunaFiltroAdmin);
+            const esBasicaRanking = esCirc && window.filtroAgruparRankingAdmin === 'basica';
             // ADMIN
-            sectionsHTML += `<div class="pdf-section-title">1. Estado General CABA</div>`;
+            sectionsHTML += `<div class="pdf-section-title">1. ${esCirc ? `Estado General · Comuna ${comunaFiltroAdmin}` : 'Estado General CABA'}</div>`;
 
-            // Gráfico 1: Ranking Comunas
+            // Gráfico 1: Ranking Comunas / Circuitos / Básicas
             if (statsData.grafico_ranking_comuna && statsData.grafico_ranking_comuna.length > 0) {
+                const netosRanking = statsData.grafico_ranking_comuna.map(d => d.contactados ?? 0);
+                const pluginNetosRanking = {
+                    id: 'netosRankingPDF',
+                    afterDatasetsDraw(chart) {
+                        const { ctx } = chart;
+                        const meta = chart.getDatasetMeta(0);
+                        if (!meta || !meta.data) return;
+                        ctx.save();
+                        ctx.font = '500 9.5px sans-serif';
+                        ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'middle';
+                        meta.data.forEach((barra, index) => {
+                            const neto = netosRanking[index];
+                            if (neto !== undefined && neto !== null) {
+                                const texto = Number(neto).toLocaleString('es-AR');
+                                ctx.fillText(texto, barra.x + 5, barra.y);
+                            }
+                        });
+                        ctx.restore();
+                    }
+                };
+
                 const imgRanking = await renderChartToImage({
                     type: 'bar',
                     data: {
-                        labels: statsData.grafico_ranking_comuna.map(d => `Comuna ${d.comuna}`),
+                        labels: statsData.grafico_ranking_comuna.map(d => esBasicaRanking ? `${d.comuna}` : (esCirc ? `Circuito ${d.comuna}` : `Comuna ${d.comuna}`)),
                         datasets: [{
                             label: '% Contactados',
                             data: statsData.grafico_ranking_comuna.map(d => d.porcentaje),
                             backgroundColor: '#5BC4F5',
-                            barThickness: 12,
+                            barThickness: 10,
                             borderRadius: 2
                         }]
                     },
+                    plugins: [pluginNetosRanking],
                     options: {
                         indexAxis: 'y',
+                        layout: { padding: { right: 24 } },
                         plugins: { legend: { display: false } },
                         scales: {
                             x: { min: 0, max: 100, ticks: { stepSize: 25, callback: (v) => `${v}%` }, grid: { borderDash: [4, 4] } },
-                            y: { grid: { display: false } }
+                            y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 9.5 } } }
                         }
                     }
                 }, 680, 290);
 
                 if (imgRanking) {
+                    const tituloRankingPDF = esBasicaRanking
+                        ? `RANKING DE BÁSICAS POR % CONTACTADOS (COMUNA ${comunaFiltroAdmin})`
+                        : (esCirc ? `RANKING DE CIRCUITOS POR % CONTACTADOS (COMUNA ${comunaFiltroAdmin})` : 'RANKING DE COMUNAS POR % CONTACTADOS');
+                    const subRankingPDF = esBasicaRanking
+                        ? 'sobre el padrón de la comuna · de mayor a menor'
+                        : 'de mayor a menor';
                     sectionsHTML += `
                         <div class="pdf-card">
                             <div class="pdf-card-header">
-                                <div class="pdf-card-title">RANKING DE COMUNAS POR % CONTACTADOS</div>
-                                <div class="pdf-card-sub">de mayor a menor</div>
+                                <div class="pdf-card-title">${tituloRankingPDF}</div>
+                                <div class="pdf-card-sub">${subRankingPDF}</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgRanking}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgRanking}" width="680" height="290" style="width:100%; height:auto; aspect-ratio:680/290;"></div>
                         </div>
                     `;
                 }
             }
 
-            // Gráfico 2: Afiliados por Comuna
+            // Gráfico 2: Afiliados por Comuna / Circuito
             if (statsData.grafico_cantidad_afiliados && statsData.grafico_cantidad_afiliados.length > 0) {
                 const imgAfiliados = await renderChartToImage({
                     type: 'bar',
                     data: {
-                        labels: statsData.grafico_cantidad_afiliados.map(d => `C${d.comuna}`),
+                        labels: statsData.grafico_cantidad_afiliados.map(d => esCirc ? `${d.comuna}` : `C${d.comuna}`),
                         datasets: [{
                             label: 'Total de Afiliados',
                             data: statsData.grafico_cantidad_afiliados.map(d => d.total),
@@ -552,7 +740,7 @@ async function exportarEstadisticasPDF() {
                     options: {
                         plugins: { legend: { display: false } },
                         scales: {
-                            x: { title: { display: true, text: 'Comuna' }, grid: { display: false } },
+                            x: { title: { display: true, text: esCirc ? 'Circuito' : 'Comuna' }, grid: { display: false } },
                             y: { beginAtZero: true, grid: { borderDash: [4, 4] } }
                         }
                     }
@@ -562,10 +750,10 @@ async function exportarEstadisticasPDF() {
                     sectionsHTML += `
                         <div class="pdf-card">
                             <div class="pdf-card-header">
-                                <div class="pdf-card-title">AFILIADOS POR COMUNA</div>
+                                <div class="pdf-card-title">${esCirc ? `AFILIADOS POR CIRCUITO (COMUNA ${comunaFiltroAdmin})` : 'AFILIADOS POR COMUNA'}</div>
                                 <div class="pdf-card-sub">tamaño del padrón</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgAfiliados}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgAfiliados}" width="680" height="260" style="width:100%; height:auto; aspect-ratio:680/260;"></div>
                         </div>
                     `;
                 }
@@ -605,19 +793,19 @@ async function exportarEstadisticasPDF() {
                                 <span style="color:#2e7d32; font-weight:600;">● Total mujeres: ${totM.toLocaleString('es-AR')}</span>
                                 <span style="color:#6a1b9a; font-weight:600;">● Total varones: ${totV.toLocaleString('es-AR')}</span>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgEdades}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgEdades}" width="680" height="240" style="width:100%; height:auto; aspect-ratio:680/240;"></div>
                         </div>
                     `;
                 }
             }
 
-            // Gráfico 4: Estado Contacto por Comuna
+            // Gráfico 4: Estado Contacto por Comuna / Circuito
             if (statsData.grafico_estado_contacto && statsData.grafico_estado_contacto.length > 0) {
                 const totalContactos = statsData.grafico_estado_contacto.reduce((acc, obj) => acc + (obj.contactado || 0) + (obj.no_respondio || 0) + (obj.no_vive_mas_ahi || 0), 0);
                 const imgEstadoComuna = await renderChartToImage({
                     type: 'bar',
                     data: {
-                        labels: statsData.grafico_estado_contacto.map(d => `C${d.comuna}`),
+                        labels: statsData.grafico_estado_contacto.map(d => esCirc ? `${d.comuna}` : `C${d.comuna}`),
                         datasets: [
                             { label: 'Contactado', data: statsData.grafico_estado_contacto.map(d => d.contactado || 0), backgroundColor: '#56A8D6', maxBarThickness: 30 },
                             { label: 'No respondió', data: statsData.grafico_estado_contacto.map(d => d.no_respondio || 0), backgroundColor: '#C88D33', maxBarThickness: 30 },
@@ -626,7 +814,7 @@ async function exportarEstadisticasPDF() {
                     },
                     options: {
                         scales: {
-                            x: { stacked: true, title: { display: true, text: 'Comuna' }, grid: { display: false } },
+                            x: { stacked: true, title: { display: true, text: esCirc ? 'Circuito' : 'Comuna' }, grid: { display: false } },
                             y: { stacked: true, beginAtZero: true, grid: { borderDash: [4, 4] } }
                         },
                         plugins: { legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 10 } } }
@@ -637,10 +825,10 @@ async function exportarEstadisticasPDF() {
                     sectionsHTML += `
                         <div class="pdf-card">
                             <div class="pdf-card-header">
-                                <div class="pdf-card-title">ESTADO DEL CONTACTO POR COMUNA</div>
+                                <div class="pdf-card-title">${esCirc ? `ESTADO DEL CONTACTO POR CIRCUITO (COMUNA ${comunaFiltroAdmin})` : 'ESTADO DEL CONTACTO POR COMUNA'}</div>
                                 <div class="pdf-card-sub">Sobre ${totalContactos.toLocaleString('es-AR')} intentos de contacto</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgEstadoComuna}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgEstadoComuna}" width="680" height="280" style="width:100%; height:auto; aspect-ratio:680/280;"></div>
                         </div>
                     `;
                 }
@@ -655,7 +843,11 @@ async function exportarEstadisticasPDF() {
                 const coloresRef = {
                     "La Cámpora - Adherente": "#a9d1e5", "La Cámpora": "#4ba3d7",
                     "Kirchnerismo no Organizado": "#b9b9b9", "NEP": "#4a9c67",
-                    "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107"
+                    "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107",
+                    "PJ": "#1d4ed8", "MOV. EVITA": "#ea580c", "UC": "#0284c7",
+                    "El Hormiguero": "#dc2626", "PM": "#7c3aed", "NE": "#0d9488",
+                    "UyO": "#db2777", "SOMOS BARRIOS DE PIE": "#ca8a04",
+                    "Otro espacio (especificar)": "#cbd5e1", "Sin organización": "#94a3b8"
                 };
                 const imgRef = await renderChartToImage({
                     type: 'bar',
@@ -682,9 +874,9 @@ async function exportarEstadisticasPDF() {
                         <div class="pdf-card">
                             <div class="pdf-card-header">
                                 <div class="pdf-card-title">REFERENCIA POLÍTICA / ORGANIZACIÓN</div>
-                                <div class="pdf-card-sub">Apilado por comuna</div>
+                                <div class="pdf-card-sub">${esCirc ? `Apilado por circuito · Comuna ${comunaFiltroAdmin}` : 'Apilado por comuna'}</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgRef}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgRef}" width="680" height="280" style="width:100%; height:auto; aspect-ratio:680/280;"></div>
                         </div>
                     `;
                 }
@@ -705,13 +897,13 @@ async function exportarEstadisticasPDF() {
                 sectionsHTML += `
                     <div class="pdf-card">
                         <div class="pdf-card-header">
-                            <div class="pdf-card-title">RANKING DE COMUNAS POR % AFINES</div>
-                            <div class="pdf-card-sub">Cámpora + PxC + NEP + Adherente, sobre contactados</div>
+                            <div class="pdf-card-title">${esCirc ? `RANKING DE CIRCUITOS POR % AFINES (COMUNA ${comunaFiltroAdmin})` : 'RANKING DE COMUNAS POR % AFINES'}</div>
+                            <div class="pdf-card-sub">La Cámpora + PxC + NEP + Adherente, sobre el padrón</div>
                         </div>
                         <table class="pdf-table">
                             <thead>
                                 <tr>
-                                    <th style="text-align: left; padding: 5px 8px; background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">Comuna</th>
+                                    <th style="text-align: left; padding: 5px 8px; background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">${esCirc ? 'Circuito' : 'Comuna'}</th>
                                     <th style="text-align: right; padding: 5px 8px; background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">Afiliados</th>
                                     <th style="text-align: right; padding: 5px 8px; background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">Contactados</th>
                                     <th style="text-align: right; padding: 5px 8px; background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">% Contactados</th>
@@ -726,7 +918,7 @@ async function exportarEstadisticasPDF() {
 
         } else if (isComuna) {
             // COMUNA
-            sectionsHTML += `<div class="pdf-section-title">1. Padrón de la Comuna</div>`;
+            sectionsHTML += `<div class="pdf-section-title">1. ${basicaFiltroComuna ? `Padrón · ${basicaFiltroComuna.nombre}` : 'Padrón de la Comuna'}</div>`;
 
             // Gráfico Edades
             if (statsData.grafico_edades && statsData.grafico_edades.etiquetas) {
@@ -758,7 +950,7 @@ async function exportarEstadisticasPDF() {
                                 <span style="color:#2e7d32; font-weight:600;">● Total mujeres: ${totM.toLocaleString('es-AR')}</span>
                                 <span style="color:#6a1b9a; font-weight:600;">● Total varones: ${totV.toLocaleString('es-AR')}</span>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgEdades}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgEdades}" width="680" height="240" style="width:100%; height:auto; aspect-ratio:680/240;"></div>
                         </div>
                     `;
                 }
@@ -791,7 +983,7 @@ async function exportarEstadisticasPDF() {
                                 <div class="pdf-card-title">DISTRIBUCIÓN POR CIRCUITO</div>
                                 <div class="pdf-card-sub">Cantidad de afiliados por circuito electoral</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgCircuitos}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgCircuitos}" width="680" height="250" style="width:100%; height:auto; aspect-ratio:680/250;"></div>
                         </div>
                     `;
                 }
@@ -827,7 +1019,7 @@ async function exportarEstadisticasPDF() {
                     }, 680, 140);
 
                     if (imgEstado) {
-                        estadoCardContent = `<div class="pdf-img-wrap"><img src="${imgEstado}"></div>`;
+                        estadoCardContent = `<div class="pdf-img-wrap"><img src="${imgEstado}" width="680" height="140" style="width:100%; height:auto; aspect-ratio:680/140;"></div>`;
                     }
                 } else {
                     estadoCardContent = `
@@ -875,7 +1067,7 @@ async function exportarEstadisticasPDF() {
                                 <div class="pdf-card-title">RECEPCIÓN DEL CONTACTO</div>
                                 <div class="pdf-card-sub">Sobre ${totalRec.toLocaleString('es-AR')} que respondieron</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgRecepcion}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgRecepcion}" width="360" height="200" style="width:360px; max-width:100%; height:auto; aspect-ratio:360/200;"></div>
                         </div>
                     `;
                 }
@@ -948,7 +1140,11 @@ async function exportarEstadisticasPDF() {
                 const coloresRef = {
                     "La Cámpora - Adherente": "#a9d1e5", "La Cámpora": "#4ba3d7",
                     "Kirchnerismo no Organizado": "#b9b9b9", "NEP": "#4a9c67",
-                    "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107"
+                    "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107",
+                    "PJ": "#1d4ed8", "MOV. EVITA": "#ea580c", "UC": "#0284c7",
+                    "El Hormiguero": "#dc2626", "PM": "#7c3aed", "NE": "#0d9488",
+                    "UyO": "#db2777", "SOMOS BARRIOS DE PIE": "#ca8a04",
+                    "Otro espacio (especificar)": "#cbd5e1", "Sin organización": "#94a3b8"
                 };
                 const imgRef = await renderChartToImage({
                     type: 'bar',
@@ -977,7 +1173,7 @@ async function exportarEstadisticasPDF() {
                                 <div class="pdf-card-title">REFERENCIA POLÍTICA / ORGANIZACIÓN</div>
                                 <div class="pdf-card-sub">Apilado por circuito</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgRef}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgRef}" width="680" height="280" style="width:100%; height:auto; aspect-ratio:680/280;"></div>
                         </div>
                     `;
                 }
@@ -1017,7 +1213,7 @@ async function exportarEstadisticasPDF() {
                                 <span style="color:#2e7d32; font-weight:600;">● Total mujeres: ${totM.toLocaleString('es-AR')}</span>
                                 <span style="color:#6a1b9a; font-weight:600;">● Total varones: ${totV.toLocaleString('es-AR')}</span>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgEdades}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgEdades}" width="680" height="240" style="width:100%; height:auto; aspect-ratio:680/240;"></div>
                         </div>
                     `;
                 }
@@ -1050,7 +1246,7 @@ async function exportarEstadisticasPDF() {
                                 <div class="pdf-card-title">DISTRIBUCIÓN POR CIRCUITO</div>
                                 <div class="pdf-card-sub">Circuitos asignados a la básica</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgCircuitos}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgCircuitos}" width="680" height="250" style="width:100%; height:auto; aspect-ratio:680/250;"></div>
                         </div>
                     `;
                 }
@@ -1086,7 +1282,7 @@ async function exportarEstadisticasPDF() {
                     }, 680, 140);
 
                     if (imgEstado) {
-                        estadoCardContent = `<div class="pdf-img-wrap"><img src="${imgEstado}"></div>`;
+                        estadoCardContent = `<div class="pdf-img-wrap"><img src="${imgEstado}" width="680" height="140" style="width:100%; height:auto; aspect-ratio:680/140;"></div>`;
                     }
                 } else {
                     estadoCardContent = `
@@ -1134,7 +1330,7 @@ async function exportarEstadisticasPDF() {
                                 <div class="pdf-card-title">RECEPCIÓN DEL CONTACTO</div>
                                 <div class="pdf-card-sub">Sobre ${totalRec.toLocaleString('es-AR')} que respondieron</div>
                             </div>
-                            <div class="pdf-img-wrap"><img src="${imgRecepcion}"></div>
+                            <div class="pdf-img-wrap"><img src="${imgRecepcion}" width="360" height="200" style="width:360px; max-width:100%; height:auto; aspect-ratio:360/200;"></div>
                         </div>
                     `;
                 }
@@ -1142,9 +1338,13 @@ async function exportarEstadisticasPDF() {
         }
 
         // 4. Header del reporte
-        let titleReporte = 'Partido Justicialista · CABA';
+        let titleReporte = comunaFiltroAdmin
+            ? `Partido Justicialista · CABA · Comuna ${comunaFiltroAdmin}`
+            : 'Partido Justicialista · CABA';
         if (isComuna) {
-            titleReporte = `Partido Justicialista · Comuna ${meData.comuna}`;
+            titleReporte = basicaFiltroComuna
+                ? `Partido Justicialista · Comuna ${meData.comuna} · ${basicaFiltroComuna.nombre}`
+                : `Partido Justicialista · Comuna ${meData.comuna}`;
         } else if (isBasica) {
             titleReporte = `Partido Justicialista · ${meData.nombre || 'Básica'}`;
         }
@@ -1189,7 +1389,7 @@ async function exportarEstadisticasPDF() {
                     <div class="pdf-kpi-card">
                         <div class="pdf-kpi-lbl">AFINIDAD POLÍTICA</div>
                         <div class="pdf-kpi-num">${kpisData.porcentaje_afiliacion || 0}%</div>
-                        <div class="pdf-kpi-sub">Sobre el total de contactados</div>
+                        <div class="pdf-kpi-sub">${Number(kpisData.total_afiliacion_politica || 0).toLocaleString('es-AR')} con afiliación (padrón + contactos)</div>
                     </div>
                 </div>
             `;
@@ -1358,7 +1558,25 @@ async function exportarEstadisticasPDF() {
                 jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
                 pagebreak: { mode: ['legacy'] }
             };
-            await html2pdf().set(opt).from(reportDiv).save();
+            const worker = html2pdf().set(opt).from(reportDiv);
+            await worker.toContainer();
+            if (worker.prop && worker.prop.container) {
+                const clonedImgs = Array.from(worker.prop.container.querySelectorAll('img'));
+                if (clonedImgs.length > 0) {
+                    await Promise.all(clonedImgs.map(img => {
+                        if (img.complete && img.naturalHeight !== 0) return Promise.resolve();
+                        if (typeof img.decode === 'function') {
+                            return img.decode().catch(() => {});
+                        }
+                        return new Promise(resolve => {
+                            img.onload = () => resolve();
+                            img.onerror = () => resolve();
+                            setTimeout(resolve, 500);
+                        });
+                    }));
+                }
+            }
+            await worker.save();
         } else {
             console.warn('html2pdf no está cargado.');
             alert('No se pudo cargar la librería para exportar a PDF.');

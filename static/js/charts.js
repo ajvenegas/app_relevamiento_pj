@@ -1,57 +1,339 @@
 // Chart instances to allow destroy/recreate on re-render
 let _charts = {};
 
+// Estado global de filtros para gráficos de Inicio
+window.filtroComunaAdmin = null;   // null = todas las comunas, 1..15 = comuna específica
+window.filtroAgruparRankingAdmin = 'circuito'; // 'circuito' | 'basica' (solo aplica cuando filtroComunaAdmin != null)
+window.filtroBasicaComuna = null;  // null = todas las básicas, { id, nombre } = básica específica
+window.listaBasicasComuna = [];
+window.meDataCache = null;
+
 function destroyChart(id) {
     if (_charts[id]) { _charts[id].destroy(); delete _charts[id]; }
+}
+
+// Cerrar dropdowns de filtro al hacer click afuera
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.chart-filter-wrapper')) {
+        document.querySelectorAll('.chart-filter-dropdown.open').forEach(dd => dd.classList.remove('open'));
+    }
+});
+
+function toggleDropdownFiltroGraficos(dropdownId, event) {
+    if (event) event.stopPropagation();
+    const dd = document.getElementById(dropdownId);
+    if (!dd) return;
+    const isOpen = dd.classList.contains('open');
+    document.querySelectorAll('.chart-filter-dropdown.open').forEach(el => el.classList.remove('open'));
+    if (!isOpen) {
+        dd.classList.add('open');
+    }
+}
+
+function renderDropdownComunaAdmin() {
+    const dd = document.getElementById('dropdownFiltroComunaAdmin');
+    const lbl = document.getElementById('lblFiltroComunaAdmin');
+    const btn = document.getElementById('btnFiltroComunaAdmin');
+    if (!dd) return;
+
+    const actual = window.filtroComunaAdmin;
+    if (lbl) {
+        lbl.textContent = actual ? `Comuna: Comuna ${actual}` : 'Filtrar por comuna: Todas';
+    }
+    if (btn) {
+        btn.classList.toggle('active-filter', Boolean(actual));
+    }
+
+    let html = `
+        <button type="button" class="chart-filter-option ${!actual ? 'selected' : ''}" onclick="seleccionarFiltroComunaAdmin(null)">
+            <span>Todas las comunas (CABA)</span>
+            ${!actual ? '<span>✓</span>' : ''}
+        </button>
+        <div class="chart-filter-divider"></div>
+    `;
+
+    for (let i = 1; i <= 15; i++) {
+        const isSel = actual === i;
+        html += `
+            <button type="button" class="chart-filter-option ${isSel ? 'selected' : ''}" onclick="seleccionarFiltroComunaAdmin(${i})">
+                <span>Comuna ${i}</span>
+                ${isSel ? '<span>✓</span>' : ''}
+            </button>
+        `;
+    }
+    dd.innerHTML = html;
+    renderDropdownAgruparAdmin();
+}
+
+function renderDropdownAgruparAdmin() {
+    const wrapper = document.getElementById('adminAgruparFilterWrapper');
+    const dd = document.getElementById('dropdownFiltroAgruparAdmin');
+    const lbl = document.getElementById('lblFiltroAgruparAdmin');
+    const btn = document.getElementById('btnFiltroAgruparAdmin');
+    if (!wrapper || !dd) return;
+
+    const esAdmin = !window.meDataCache || window.meDataCache.comuna == 0;
+    const hayComuna = Boolean(window.filtroComunaAdmin) && esAdmin;
+    wrapper.style.display = hayComuna ? 'inline-block' : 'none';
+
+    if (!hayComuna) {
+        dd.classList.remove('open');
+        return;
+    }
+
+    const modo = window.filtroAgruparRankingAdmin === 'basica' ? 'basica' : 'circuito';
+    if (lbl) {
+        lbl.textContent = modo === 'basica' ? 'Agrupar por: Básica' : 'Agrupar por: Circuito';
+    }
+    if (btn) {
+        btn.classList.toggle('active-filter', modo === 'basica');
+    }
+
+    dd.innerHTML = `
+        <button type="button" class="chart-filter-option ${modo === 'circuito' ? 'selected' : ''}" onclick="seleccionarFiltroAgruparAdmin('circuito')">
+            <span>Por circuito</span>
+            ${modo === 'circuito' ? '<span>✓</span>' : ''}
+        </button>
+        <button type="button" class="chart-filter-option ${modo === 'basica' ? 'selected' : ''}" onclick="seleccionarFiltroAgruparAdmin('basica')">
+            <span>Por básica</span>
+            ${modo === 'basica' ? '<span>✓</span>' : ''}
+        </button>
+    `;
+}
+
+async function seleccionarFiltroAgruparAdmin(modo) {
+    window.filtroAgruparRankingAdmin = (modo === 'basica') ? 'basica' : 'circuito';
+    const dd = document.getElementById('dropdownFiltroAgruparAdmin');
+    if (dd) dd.classList.remove('open');
+
+    renderDropdownAgruparAdmin();
+    actualizarTextosAdmin(window.filtroComunaAdmin);
+    await dibujarGraficosAdmin();
+}
+
+function actualizarTextosAdmin(comunaNum) {
+    const elemTitulo = document.getElementById('titulo');
+    if (elemTitulo) {
+        elemTitulo.textContent = comunaNum
+            ? `Partido Justicialista · CABA · Comuna ${comunaNum}`
+            : 'Partido Justicialista · CABA';
+    }
+    const tabBtn1 = document.getElementById('tabBtnEstadoGeneral');
+    if (tabBtn1) {
+        tabBtn1.textContent = comunaNum
+            ? `1. Estado general · Comuna ${comunaNum}`
+            : '1. Estado general CABA';
+    }
+    const esBasica = Boolean(comunaNum && window.filtroAgruparRankingAdmin === 'basica');
+    const titRanking = document.getElementById('titulo-ranking-admin');
+    if (titRanking) {
+        if (!comunaNum) {
+            titRanking.textContent = 'RANKING DE COMUNAS POR % CONTACTADOS';
+        } else if (esBasica) {
+            titRanking.textContent = 'RANKING DE BÁSICAS POR % CONTACTADOS';
+        } else {
+            titRanking.textContent = 'RANKING DE CIRCUITOS POR % CONTACTADOS';
+        }
+    }
+    const subRanking = document.getElementById('sub-ranking-admin');
+    if (subRanking) {
+        if (!comunaNum) {
+            subRanking.textContent = 'de mayor a menor';
+        } else if (esBasica) {
+            subRanking.textContent = `Comuna ${comunaNum} · sobre el padrón de la comuna · de mayor a menor`;
+        } else {
+            subRanking.textContent = `Comuna ${comunaNum} · de mayor a menor`;
+        }
+    }
+    const titAfiliados = document.getElementById('titulo-afiliados-admin');
+    if (titAfiliados) {
+        titAfiliados.textContent = comunaNum
+            ? 'AFILIADOS POR CIRCUITO'
+            : 'AFILIADOS POR COMUNA';
+    }
+    const subAfiliados = document.getElementById('sub-afiliados-admin');
+    if (subAfiliados) {
+        subAfiliados.textContent = comunaNum
+            ? `tamaño del padrón · Comuna ${comunaNum}`
+            : 'tamaño del padrón';
+    }
+    const subEdades = document.getElementById('sub-edades-admin');
+    if (subEdades) {
+        subEdades.textContent = comunaNum
+            ? `Cinco grupos separados por sexo · Comuna ${comunaNum}`
+            : 'Cinco grupos separados por sexo';
+    }
+    const subRef = document.getElementById('sub-referencia-admin');
+    if (subRef) {
+        subRef.textContent = comunaNum
+            ? 'Apilado por circuito'
+            : 'Apilado por comuna';
+    }
+    const titAfines = document.getElementById('titulo-ranking-afines-admin');
+    if (titAfines) {
+        titAfines.textContent = comunaNum
+            ? 'RANKING DE CIRCUITOS POR % AFINES'
+            : 'RANKING DE COMUNAS POR % AFINES';
+    }
+    const thAfines = document.getElementById('th-territorio-afines');
+    if (thAfines) {
+        thAfines.textContent = comunaNum ? 'Circuito' : 'Comuna';
+    }
+}
+
+async function seleccionarFiltroComunaAdmin(comunaNum) {
+    window.filtroComunaAdmin = comunaNum ? Number(comunaNum) : null;
+    if (!window.filtroComunaAdmin) {
+        window.filtroAgruparRankingAdmin = 'circuito';
+    }
+    const dd = document.getElementById('dropdownFiltroComunaAdmin');
+    if (dd) dd.classList.remove('open');
+
+    renderDropdownComunaAdmin();
+    actualizarTextosAdmin(window.filtroComunaAdmin);
+    await cargarKpisActuales();
+    await dibujarGraficosAdmin();
+}
+
+async function cargarBasicasParaFiltroComuna() {
+    try {
+        const res = await fetch('/basicas_circuitos', { cache: 'no-store' });
+        if (res.ok) {
+            window.listaBasicasComuna = await res.json();
+        }
+    } catch (e) {
+        console.error('Error al cargar básicas para filtro:', e);
+    }
+    renderDropdownBasicaComuna();
+}
+
+function renderDropdownBasicaComuna() {
+    const dd = document.getElementById('dropdownFiltroBasicaComuna');
+    const lbl = document.getElementById('lblFiltroBasicaComuna');
+    const btn = document.getElementById('btnFiltroBasicaComuna');
+    if (!dd) return;
+
+    const actual = window.filtroBasicaComuna;
+    if (lbl) {
+        lbl.textContent = actual ? `Básica: ${actual.nombre}` : 'Filtrar por básica: Todas';
+    }
+    if (btn) {
+        btn.classList.toggle('active-filter', Boolean(actual));
+    }
+
+    let html = `
+        <button type="button" class="chart-filter-option ${!actual ? 'selected' : ''}" onclick="seleccionarFiltroBasicaComuna(null)">
+            <span>Todas las básicas</span>
+            ${!actual ? '<span>✓</span>' : ''}
+        </button>
+        <div class="chart-filter-divider"></div>
+    `;
+
+    (window.listaBasicasComuna || []).forEach(b => {
+        const isSel = actual && Number(actual.id) === Number(b.basica_id);
+        const safeName = String(b.nombre || '').replace(/"/g, '&quot;');
+        html += `
+            <button type="button" class="chart-filter-option ${isSel ? 'selected' : ''}" data-basica-id="${b.basica_id}" data-basica-nombre="${safeName}" onclick="seleccionarFiltroBasicaComuna(${b.basica_id}, this.getAttribute('data-basica-nombre'))">
+                <span>${b.nombre}</span>
+                ${isSel ? '<span>✓</span>' : ''}
+            </button>
+        `;
+    });
+
+    dd.innerHTML = html;
+}
+
+function actualizarTextosComuna() {
+    const comNum = window.meDataCache?.comuna || '';
+    const actual = window.filtroBasicaComuna;
+    const elemTitulo = document.getElementById('titulo');
+    if (elemTitulo && comNum) {
+        elemTitulo.textContent = actual
+            ? `Partido Justicialista · Comuna ${comNum} · ${actual.nombre}`
+            : `Partido Justicialista · Comuna ${comNum}`;
+    }
+    const tabBtn1 = document.getElementById('tabBtnPadronComuna');
+    if (tabBtn1) {
+        tabBtn1.textContent = actual
+            ? `1. Padrón · ${actual.nombre}`
+            : '1. Padrón de la comuna';
+    }
+}
+
+async function seleccionarFiltroBasicaComuna(basicaId, basicaNombre) {
+    if (basicaId) {
+        window.filtroBasicaComuna = { id: Number(basicaId), nombre: basicaNombre || '' };
+    } else {
+        window.filtroBasicaComuna = null;
+    }
+    const dd = document.getElementById('dropdownFiltroBasicaComuna');
+    if (dd) dd.classList.remove('open');
+
+    renderDropdownBasicaComuna();
+    actualizarTextosComuna();
+    await cargarKpisActuales();
+    await dibujarGraficosComuna();
+}
+
+async function cargarKpisActuales() {
+    try {
+        const params = new URLSearchParams();
+        if (window.filtroComunaAdmin) {
+            params.set('comuna', window.filtroComunaAdmin);
+        }
+        if (window.filtroBasicaComuna && window.filtroBasicaComuna.id) {
+            params.set('basica_id', window.filtroBasicaComuna.id);
+        }
+        const url = params.toString() ? `/kpis?${params.toString()}` : '/kpis';
+        const stats_res = await fetch(url, {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        if (stats_res.ok) {
+            const stats_data = await stats_res.json();
+            document.getElementById('heroStats').innerHTML = `
+            <div class="stat-card">
+                <div class="lbl">Afiliados</div>
+                <div class="num">${Number(stats_data.total_afiliados || 0).toLocaleString('es-AR')}</div>
+                <div class="sub">Total sobre el padrón</div>
+            </div>
+            <div class="stat-card">
+                <div class="lbl">Cobertura</div>
+                <div class="num">${stats_data.porcentaje_contacto}%</div>
+                <div class="sub">${Number(stats_data.total_contactados || 0).toLocaleString('es-AR')} de ${Number(stats_data.total_afiliados || 0).toLocaleString('es-AR')} afiliados</div>
+            </div>
+            <div class="stat-card">
+                <div class="lbl">Afinidad política</div>
+                <div class="num">${stats_data.porcentaje_afiliacion}%</div>
+                <div class="sub">${Number(stats_data.total_afiliacion_politica || 0).toLocaleString('es-AR')} con afiliación (padrón + contactos)</div>
+            </div>
+            `;
+        }
+    } catch (error) {
+        console.error("Error al cargar las estadísticas:", error);
+    }
 }
 
 async function renderInicio() {
     const s = getStats();
 
-    try {
-        const stats_res = await fetch('/kpis', {
-            method: 'GET',
-            credentials: 'same-origin',
-            cache: 'no-store'
-        });
-        if(stats_res.ok){
-            const stats_data = await stats_res.json();
-            
-            document.getElementById('heroStats').innerHTML = `
-            <div class="stat-card">
-                <div class="lbl">Afiliados</div>
-                <div class="num">${stats_data.total_afiliados}</div>
-                <div class="sub">Total sobre el padrón de la comuna</div>
-            </div>
-            <div class="stat-card">
-                <div class="lbl">Cobertura</div>
-                <div class="num">${stats_data.porcentaje_contacto}%</div>
-                <div class="sub">${stats_data.total_contactados} de ${stats_data.total_afiliados} afiliados</div>
-            </div>
-            <div class="stat-card">
-                <div class="lbl">Afinidad política</div>
-                <div class="num">${stats_data.porcentaje_afiliacion}%</div>
-                <div class="sub">Sobre el total de contactados</div>
-            </div>
-            `;
-
-        } 
-    } catch (error) {
-        console.error("Error al cargar las estadísticas:", error);
-    }
+    await cargarKpisActuales();
 
     try {
         const me_res = await fetch('/me', {cache: 'no-store'});
         if (me_res.ok){
             const me_data = await me_res.json();
+            window.meDataCache = me_data;
             if (me_data.comuna == 0) {
-                // Si soy admin dibujo los gráficos de admin
+                renderDropdownComunaAdmin();
+                actualizarTextosAdmin(window.filtroComunaAdmin);
                 dibujarGraficosAdmin();
             } else if (me_data.comuna != 0 && me_data.es_basica == false) {
-                // Si soy comuna dibujo los gráficos de comuna
+                await cargarBasicasParaFiltroComuna();
+                actualizarTextosComuna();
                 dibujarGraficosComuna();   
             } else {
-                // Si soy básica dibujo el padrón
                 dibujarGraficosBasica();
             }
         }
@@ -62,13 +344,22 @@ async function renderInicio() {
 
 async function dibujarGraficosAdmin(){
     try {
-        const stats_res = await fetch('/estadisticas_admin', {
+        const params = new URLSearchParams();
+        if (window.filtroComunaAdmin) {
+            params.set('comuna', window.filtroComunaAdmin);
+            if (window.filtroAgruparRankingAdmin === 'basica') {
+                params.set('agrupar_ranking', 'basica');
+            }
+        }
+        const url = params.toString()
+            ? `/estadisticas_admin?${params.toString()}`
+            : '/estadisticas_admin';
+        const stats_res = await fetch(url, {
             method: 'GET',
             credentials: 'same-origin',
             cache: 'no-store'
         });
         if (stats_res.ok){
-            
             const stats_data = await stats_res.json();
             dibujarGraficoRankingComunas(stats_data.grafico_ranking_comuna);
             dibujarGraficoAfiliadosComuna(stats_data.grafico_cantidad_afiliados);
@@ -84,7 +375,10 @@ async function dibujarGraficosAdmin(){
 
 async function dibujarGraficosComuna(){
     try {
-        const stats_res = await fetch('/estadisticas_comuna', {
+        const url = (window.filtroBasicaComuna && window.filtroBasicaComuna.id)
+            ? `/estadisticas_comuna?basica_id=${encodeURIComponent(window.filtroBasicaComuna.id)}`
+            : '/estadisticas_comuna';
+        const stats_res = await fetch(url, {
             method: 'GET',
             credentials: 'same-origin',
             cache: 'no-store'
@@ -123,9 +417,10 @@ async function dibujarGraficosBasica(){
 }
 
 function renderPanel() {
+    const padronActivo = PADRON.filter(a => a.activo !== false);
     // Coverage
     const byCirc = {};
-    PADRON.forEach(a => {
+    padronActivo.forEach(a => {
     if (!byCirc[a.circuito]) byCirc[a.circuito] = { total: 0, contactados: 0, buena: 0 };
     byCirc[a.circuito].total++;
     if (a.seguimientos.length > 0) byCirc[a.circuito].contactados++;
@@ -156,7 +451,7 @@ function renderPanel() {
     weekLabels.push(`S${8 - w}`);
     }
 
-    PADRON.forEach(a => {
+    padronActivo.forEach(a => {
     a.seguimientos.forEach(s => {
         const parts = s.fecha.split('/');
         const segDate = new Date(parts[2], parts[1] - 1, parts[0]);
@@ -182,7 +477,7 @@ function renderPanel() {
     // Day activity
     const dayData = { Lun: 0, Mar: 0, Mié: 0, Jue: 0, Vie: 0, Sáb: 0, Dom: 0 };
     const dayKeys = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-    PADRON.forEach(a => {
+    padronActivo.forEach(a => {
     a.seguimientos.forEach(s => {
         const parts = s.fecha.split('/');
         const d = new Date(parts[2], parts[1] - 1, parts[0]);
@@ -205,7 +500,7 @@ function renderPanel() {
 
     // Avance table
     const byComBarCirc = {};
-    PADRON.forEach(a => {
+    padronActivo.forEach(a => {
     const key = `${a.comuna}|${a.barrio}|${a.circuito}`;
     if (!byComBarCirc[key]) byComBarCirc[key] = { comuna: a.comuna, barrio: a.barrio, circuito: a.circuito, total: 0, contactados: 0, buena: 0 };
     byComBarCirc[key].total++;
@@ -232,15 +527,16 @@ function renderPanel() {
 }
 
 function getStats() {
-    const total = PADRON.length;
-    const contactados = PADRON.filter(a => a.seguimientos.length > 0).length;
-    const carnets = PADRON.filter(a => a.seguimientos.some(s => s.estado_carnet === 'Entregado' || s.carnet === 'Entregado')).length;
-    const conOrg = PADRON.filter(a => a.organizacion).length;
-    const buena = PADRON.filter(a => a.seguimientos.some(s => (s.resultado_contacto || s.tipo) === 'Contactado – buena recepción')).length;
+    const padronActivo = PADRON.filter(a => a.activo !== false);
+    const total = padronActivo.length;
+    const contactados = padronActivo.filter(a => a.seguimientos.length > 0).length;
+    const carnets = padronActivo.filter(a => a.seguimientos.some(s => s.estado_carnet === 'Entregado' || s.carnet === 'Entregado')).length;
+    const conOrg = padronActivo.filter(a => a.organizacion).length;
+    const buena = padronActivo.filter(a => a.seguimientos.some(s => (s.resultado_contacto || s.tipo) === 'Contactado – buena recepción')).length;
 
     // Por tipo
     const byTipo = {};
-    PADRON.forEach(a => {
+    padronActivo.forEach(a => {
     if (a.seguimientos.length > 0) {
         const last = a.seguimientos[a.seguimientos.length - 1].resultado_contacto || a.seguimientos[a.seguimientos.length - 1].tipo;
         byTipo[last] = (byTipo[last] || 0) + 1;
@@ -249,7 +545,7 @@ function getStats() {
 
     // Por org
     const byOrg = {};
-    PADRON.forEach(a => {
+    padronActivo.forEach(a => {
     if (a.organizacion) byOrg[a.organizacion] = (byOrg[a.organizacion] || 0) + 1;
     });
 
@@ -281,6 +577,24 @@ function cambiarTab(idTab, event) {
     if (event && event.currentTarget) {
         event.currentTarget.classList.add('active');
     }
+
+    // 5. Recalcular dimensiones de Chart.js al mostrar una pestaña que estaba oculta
+    requestAnimationFrame(() => {
+        [
+            window.chartRankingComuna,
+            window.chartAfiliadosComuna,
+            window.chartEdades,
+            window.chartEstadoContactoPorComuna,
+            window.chartReferencia,
+            window.chartCircuitos,
+            window.chartEstado,
+            window.chartRecepcion
+        ].forEach(ch => {
+            if (ch && typeof ch.resize === 'function') {
+                ch.resize();
+            }
+        });
+    });
 }
 
 let chartEdades = null;
@@ -567,15 +881,21 @@ function dibujarGraficoReferencia(data) {
     const ctx = canvas.getContext('2d');
     if (chartReferencia) chartReferencia.destroy();
 
-    // Colores calcados de tu diseño
+    // Colores para las organizaciones políticas
     const colores = {
         "La Cámpora - Adherente": "#a9d1e5", 
         "La Cámpora": "#4ba3d7",
-        "Kirchnerismo no Organizado": "#b9b9b9",
         "NEP": "#4a9c67",
-        "Otros": "#e3e1d6",
         "PxC": "#8f68a8",
-        "Aliados": "#ffc107"
+        "PJ": "#2563eb",
+        "MOV. EVITA": "#dc2626",
+        "UC": "#0891b2",
+        "El Hormiguero": "#d97706",
+        "Aliados": "#ffc107",
+        "Kirchnerismo no Organizado": "#b9b9b9",
+        "Otro espacio (especificar)": "#cbd5e1",
+        "Otros": "#e3e1d6",
+        "Sin organización": "#94a3b8"
     };
 
     const datasetsConColores = data.datasets.map(ds => ({
@@ -620,9 +940,35 @@ async function dibujarGraficoRankingComunas(data) {
     if(chartRankingComuna) chartRankingComuna.destroy();
     const etiquetas = data.map(d => d.comuna);
     const valores = data.map(d => d.porcentaje);
+    const netos = data.map(d => d.contactados ?? 0);
+    const ejeTexto = window.filtroComunaAdmin
+        ? (window.filtroAgruparRankingAdmin === 'basica' ? 'Básica' : 'Circuito')
+        : 'Comuna';
 
     // Tomamos el color directamente de tu archivo CSS
     const colorCeleste = getComputedStyle(document.documentElement).getPropertyValue('--celeste-light').trim() || '#5BC4F5';
+
+    const pluginNetosRanking = {
+        id: 'netosRanking',
+        afterDatasetsDraw(chart) {
+            const { ctx } = chart;
+            const meta = chart.getDatasetMeta(0);
+            if (!meta || !meta.data) return;
+            ctx.save();
+            ctx.font = '500 10.5px sans-serif';
+            ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            meta.data.forEach((barra, index) => {
+                const neto = netos[index];
+                if (neto !== undefined && neto !== null) {
+                    const texto = Number(neto).toLocaleString('es-AR');
+                    ctx.fillText(texto, barra.x + 6, barra.y);
+                }
+            });
+            ctx.restore();
+        }
+    };
 
     const ctx = canvas.getContext('2d');
     chartRankingComuna = new Chart(ctx, {
@@ -637,15 +983,21 @@ async function dibujarGraficoRankingComunas(data) {
                 borderRadius: 2
             }]
         },
+        plugins: [pluginNetosRanking],
         options: {
             indexAxis: 'y', // Barra horizontal
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { right: 28 } },
             plugins: {
                 legend: { display: false }, // Oculta la leyenda superior
                 tooltip: {
                     callbacks: {
-                        label: (context) => `${context.parsed.x}%`
+                        label: (context) => {
+                            const neto = netos[context.dataIndex];
+                            const netoStr = neto !== undefined ? ` (${Number(neto).toLocaleString('es-AR')} contactados)` : '';
+                            return `${context.parsed.x}%${netoStr}`;
+                        }
                     }
                 }
             },
@@ -660,6 +1012,13 @@ async function dibujarGraficoRankingComunas(data) {
                     grid: { borderDash: [4, 4] } // Líneas punteadas verticales
                 },
                 y: {
+                    title: {
+                        display: true,
+                        text: ejeTexto
+                    },
+                    ticks: {
+                        autoSkip: false
+                    },
                     grid: { display: false } // Oculta líneas horizontales
                 }
             }
@@ -676,6 +1035,7 @@ async function dibujarGraficoAfiliadosComuna(data) {
     if(chartAfiliadosComuna) chartAfiliadosComuna.destroy();
     const etiquetas = data.map(d => d.comuna);
     const valores = data.map(d => d.total);
+    const ejeTexto = window.filtroComunaAdmin ? 'Circuito' : 'Comuna';
 
     const ctx = canvas.getContext('2d');
     chartAfiliadosComuna = new Chart(ctx, {
@@ -700,7 +1060,7 @@ async function dibujarGraficoAfiliadosComuna(data) {
                 x: {
                     title: {
                         display: true,
-                        text: 'Comuna' // Etiqueta inferior
+                        text: ejeTexto // Etiqueta inferior
                     },
                     grid: { display: false } // Eje X limpio sin líneas verticales
                 },
@@ -729,6 +1089,7 @@ function dibujarGraficoEstadoPorComuna(data) {
     const dataContactado = data.map(d => d.contactado || 0);
     const dataNoRespondio = data.map(d => d.no_respondio || 0);
     const dataNoViveMasAhi = data.map(d => d.no_vive_mas_ahi || 0);
+    const ejeTexto = window.filtroComunaAdmin ? 'Circuito' : 'Comuna';
 
     const ctx = canvas.getContext('2d');
     
@@ -776,7 +1137,7 @@ function dibujarGraficoEstadoPorComuna(data) {
                     stacked: true, // Fundamental para apilar las barras
                     title: {
                         display: true,
-                        text: 'Comuna'
+                        text: ejeTexto
                     },
                     grid: { display: false } // Oculta líneas verticales
                 },

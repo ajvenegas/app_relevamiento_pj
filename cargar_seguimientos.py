@@ -36,17 +36,32 @@ def limpiar_texto(valor):
         return None
     return s
 
+def limpiar_dni(valor):
+    """
+    Limpia un DNI evitando corromper ceros intermedios al quitar sufijos '.0' de Excel
+    (ej: '29.573.031' -> '29573031', '12345678.0' -> '12345678').
+    """
+    if pd.isna(valor) or valor is None:
+        return None
+    s = str(valor).strip()
+    if not s or s.lower() == "nan":
+        return None
+    s = re.sub(r"\.0$", "", s)
+    digits = re.sub(r"\D", "", s).lstrip("0")
+    return digits if digits else None
+
 def limpiar_telefono(valor):
     """
     Limpia un número de teléfono evitando formatos de punto flotante de Excel (ej: 1122334455.0).
     """
     if pd.isna(valor) or valor is None:
         return None
+    if isinstance(valor, float) and valor.is_integer():
+        return str(int(valor))
     s = str(valor).strip()
     if s.lower() == "nan" or not s:
         return None
-    if s.endswith(".0"):
-        s = s[:-2]
+    s = re.sub(r"\.0$", "", s)
     return s
 
 def parsear_fecha(valor):
@@ -90,14 +105,40 @@ def parsear_fecha(valor):
 
 def parsear_ultimo_contacto(valor):
     """
-    Limpia o formatea el campo ultimo_contacto (almacenado como String en la BD).
+    Limpia o formatea el campo ultimo_contacto (almacenado como String ISO YYYY-MM-DD en la BD
+    para ser compatible con SeguimientoResponse.ultimo_contacto: Optional[date]).
     """
     if pd.isna(valor) or valor is None:
         return None
-    if isinstance(valor, (datetime, pd.Timestamp, date)):
-        return valor.strftime("%d/%m/%Y")
+    if isinstance(valor, (datetime, pd.Timestamp)):
+        return valor.strftime("%Y-%m-%d")
+    if isinstance(valor, date):
+        return valor.strftime("%Y-%m-%d")
     s = str(valor).strip()
-    return s if s and s.lower() != "nan" else None
+    if not s or s.lower() == "nan":
+        return None
+    s_clean = s.replace("T", " ").replace("Z", "").split(".")[0].strip()
+    for fmt in (
+        "%Y-%m-%d",
+        "%Y-%m-%d %H:%M:%S",
+        "%d/%m/%Y",
+        "%d/%m/%Y %H:%M:%S",
+        "%d-%m-%Y",
+        "%d-%m-%Y %H:%M:%S",
+        "%d/%m/%y",
+        "%d-%m-%y",
+    ):
+        try:
+            return datetime.strptime(s_clean, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    try:
+        dt = pd.to_datetime(s, dayfirst=True)
+        if pd.notna(dt):
+            return dt.strftime("%Y-%m-%d")
+    except Exception:
+        pass
+    return None
 
 def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db = None):
     """
@@ -133,8 +174,8 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
 
         # Validar presencia de columnas obligatorias
         faltantes = []
-        if "quien_cargo" not in columnas_disponibles:
-            faltantes.append("quien_cargo")
+        if "quien_cargo" not in columnas_disponibles and not ({"usuario_que_carga", "usuario"} & columnas_disponibles):
+            faltantes.append("quien_cargo (o 'usuario que carga')")
         if "resultado_contacto" not in columnas_disponibles:
             faltantes.append("resultado_contacto")
 
@@ -142,9 +183,9 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
         if "afiliado_id" not in columnas_disponibles and "dni" not in columnas_disponibles:
             faltantes.append("afiliado_id (o dni)")
 
-        # Debe tener usuario_id o usuario
-        if "usuario_id" not in columnas_disponibles and "usuario" not in columnas_disponibles:
-            faltantes.append("usuario_id (o usuario)")
+        # Debe tener usuario_id, usuario o 'usuario que carga'
+        if not ({"usuario_id", "usuario", "usuario_que_carga"} & columnas_disponibles):
+            faltantes.append("usuario_id (o usuario / 'usuario que carga')")
 
         if faltantes:
             msg = f"❌ Faltan columnas obligatorias en el Excel: {', '.join(faltantes)}"
@@ -152,15 +193,46 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
             raise ValueError(msg)
 
         print("🔍 Precargando datos de validación desde la base de datos...")
-        # Precargar IDs de afiliados y mapa DNI -> afiliado_id para máxima velocidad
-        afiliados_db = db.query(models.Afiliado.id, models.Afiliado.dni).all()
+        # Precargar IDs de afiliados, mapa DNI -> afiliado_id y datos base del padrón para máxima velocidad
+        afiliados_db = db.query(
+            models.Afiliado.id,
+            models.Afiliado.dni,
+            models.Afiliado.comuna,
+            models.Afiliado.organizacion,
+            models.Afiliado.referencia_gremial,
+            models.Afiliado.grupo,
+        ).all()
         valid_afiliados_ids = {a[0] for a in afiliados_db}
-        dni_a_afiliado_id = {str(a[1]).strip().replace(".0", ""): a[0] for a in afiliados_db if a[1]}
+        info_afiliado_db = {
+            a[0]: {
+                "comuna": a[2],
+                "organizacion": a[3],
+                "referencia_gremial": a[4],
+                "grupo": a[5],
+            }
+            for a in afiliados_db
+        }
+        dni_a_afiliado_id = {}
+        for a in afiliados_db:
+            d_clean = limpiar_dni(a[1])
+            if d_clean:
+                dni_a_afiliado_id[d_clean] = a[0]
 
-        # Precargar IDs de usuarios y mapa usuario (nombre) -> usuario_id
+        # Precargar IDs de usuarios y mapas usuario (nombre exacto y normalizado) -> usuario_id
         usuarios_db = db.query(models.User.id, models.User.usuario).all()
         valid_usuarios_ids = {u[0] for u in usuarios_db}
+        id_a_nombre_usuario = {u[0]: str(u[1]).strip() for u in usuarios_db if u[1]}
         nombre_a_usuario_id = {str(u[1]).strip(): u[0] for u in usuarios_db if u[1]}
+        nombre_norm_a_usuario_id = {
+            normalizar_nombre_columna(str(u[1]).strip()): u[0] for u in usuarios_db if u[1]
+        }
+        # Mapear también nombres de Básicas a su usuario correspondiente
+        basicas_db = db.query(models.Basica.nombre, models.Basica.nombre_de_usuario).all()
+        for b_nom, b_uname in basicas_db:
+            if b_nom and b_uname:
+                b_uid = nombre_a_usuario_id.get(b_uname.strip()) or nombre_norm_a_usuario_id.get(normalizar_nombre_columna(b_uname))
+                if b_uid in valid_usuarios_ids:
+                    nombre_norm_a_usuario_id.setdefault(normalizar_nombre_columna(b_nom), b_uid)
 
         seguimientos_a_guardar = []
         errores = []
@@ -169,9 +241,15 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
         for index, row in df.iterrows():
             nro_fila = index + 2  # Fila 1 es el encabezado en Excel
 
-            # 1. Determinar afiliado_id
+            # 1. Determinar afiliado_id (priorizar DNI porque es el identificador único inmutable entre recargas del padrón)
             afiliado_id = None
-            if "afiliado_id" in columnas_disponibles and pd.notna(row.get("afiliado_id")):
+            if "dni" in columnas_disponibles and pd.notna(row.get("dni")):
+                dni_limpio = limpiar_dni(row.get("dni"))
+                if dni_limpio:
+                    afiliado_id = dni_a_afiliado_id.get(dni_limpio)
+
+            # Si no se encontró por DNI, probar por afiliado_id
+            if afiliado_id is None and "afiliado_id" in columnas_disponibles and pd.notna(row.get("afiliado_id")):
                 try:
                     raw_id = int(float(row.get("afiliado_id")))
                     if raw_id in valid_afiliados_ids:
@@ -179,19 +257,28 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
                 except (ValueError, TypeError):
                     pass
 
-            # Si no se encontró por afiliado_id, probar por DNI
-            if afiliado_id is None and "dni" in columnas_disponibles and pd.notna(row.get("dni")):
-                dni_limpio = str(row.get("dni")).strip().replace(".0", "").replace(".", "")
-                afiliado_id = dni_a_afiliado_id.get(dni_limpio)
-
             if afiliado_id is None:
                 id_o_dni = row.get("afiliado_id") or row.get("dni") or "desconocido"
                 errores.append(f"Fila {nro_fila}: No se encontró el afiliado (afiliado_id/dni: {id_o_dni}) en el padrón.")
                 continue
 
-            # 2. Determinar usuario_id
+            af_info = info_afiliado_db.get(afiliado_id, {})
+
+            # 2. Determinar usuario_id (soporta 'usuario_id', 'usuario que carga' y 'usuario')
             usuario_id = None
-            if "usuario_id" in columnas_disponibles and pd.notna(row.get("usuario_id")):
+            nombre_usuario_fila = (
+                limpiar_texto(row.get("usuario_que_carga"))
+                or limpiar_texto(row.get("usuario"))
+            )
+
+            # Priorizar 'usuario que carga' / 'usuario' si viene explícito, o usar 'usuario_id'
+            if nombre_usuario_fila:
+                usuario_id = (
+                    nombre_a_usuario_id.get(nombre_usuario_fila)
+                    or nombre_norm_a_usuario_id.get(normalizar_nombre_columna(nombre_usuario_fila))
+                )
+
+            if usuario_id is None and "usuario_id" in columnas_disponibles and pd.notna(row.get("usuario_id")):
                 try:
                     raw_u_id = int(float(row.get("usuario_id")))
                     if raw_u_id in valid_usuarios_ids:
@@ -199,18 +286,22 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
                 except (ValueError, TypeError):
                     pass
 
-            # Si no se encontró por usuario_id, probar por nombre de usuario
-            if usuario_id is None and "usuario" in columnas_disponibles and pd.notna(row.get("usuario")):
-                nombre_u = str(row.get("usuario")).strip()
-                usuario_id = nombre_a_usuario_id.get(nombre_u)
+            # Fallback al usuario comuna correspondiente si el usuario que carga no está informado
+            if usuario_id is None and af_info.get("comuna"):
+                usuario_comuna = f"comuna{af_info['comuna']}"
+                usuario_id = nombre_a_usuario_id.get(usuario_comuna)
 
             if usuario_id is None:
-                id_o_u = row.get("usuario_id") or row.get("usuario") or "desconocido"
-                errores.append(f"Fila {nro_fila}: No se encontró el usuario (usuario_id/usuario: {id_o_u}) en la base de datos.")
+                id_o_u = row.get("usuario_id") or nombre_usuario_fila or "desconocido"
+                errores.append(f"Fila {nro_fila}: No se encontró el usuario (usuario_id/usuario que carga: {id_o_u}) en la base de datos.")
                 continue
 
             # 3. Campos de texto obligatorios
-            quien_cargo = limpiar_texto(row.get("quien_cargo"))
+            quien_cargo = (
+                limpiar_texto(row.get("quien_cargo"))
+                or nombre_usuario_fila
+                or id_a_nombre_usuario.get(usuario_id)
+            )
             if not quien_cargo:
                 errores.append(f"Fila {nro_fila}: Falta el campo obligatorio 'quien_cargo'.")
                 continue
@@ -220,16 +311,27 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
                 errores.append(f"Fila {nro_fila}: Falta el campo obligatorio 'resultado_contacto'.")
                 continue
 
-            # 4. Campos opcionales (si la columna no existe o está vacía, quedan en None)
+            # 4. Campos opcionales (completando desde el padrón de BD si no vinieron en el Excel)
             fecha_val = parsear_fecha(row.get("fecha")) if "fecha" in columnas_disponibles else datetime.now()
             ultimo_contacto_val = parsear_ultimo_contacto(row.get("ultimo_contacto")) if "ultimo_contacto" in columnas_disponibles else None
 
             estado_carnet_val = limpiar_texto(row.get("estado_carnet")) if "estado_carnet" in columnas_disponibles else None
             organizacion_val = limpiar_texto(row.get("organizacion")) if "organizacion" in columnas_disponibles else None
+            if not organizacion_val and af_info.get("organizacion"):
+                organizacion_val = limpiar_texto(af_info["organizacion"])
+
             vinculo_val = limpiar_texto(row.get("vinculo")) if "vinculo" in columnas_disponibles else None
             referencia_gremial_val = limpiar_texto(row.get("referencia_gremial")) if "referencia_gremial" in columnas_disponibles else None
+            if not referencia_gremial_val and af_info.get("referencia_gremial"):
+                referencia_gremial_val = limpiar_texto(af_info["referencia_gremial"])
+
             quien_atendio_val = limpiar_texto(row.get("quien_atendio")) if "quien_atendio" in columnas_disponibles else None
             certificador_afiliacion_val = limpiar_texto(row.get("certificador_afiliacion")) if "certificador_afiliacion" in columnas_disponibles else None
+            if not certificador_afiliacion_val and af_info.get("grupo"):
+                grupo_bd = limpiar_texto(af_info["grupo"])
+                if grupo_bd:
+                    certificador_afiliacion_val = grupo_bd.upper() if grupo_bd.upper() in ("UC", "NEP") else "Otro"
+
             requiere_seguimiento_val = limpiar_texto(row.get("requiere_seguimiento")) if "requiere_seguimiento" in columnas_disponibles else None
 
             telefono_val = limpiar_telefono(row.get("telefono")) if "telefono" in columnas_disponibles else None
@@ -263,11 +365,46 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
 
             seguimientos_a_guardar.append(nuevo_seguimiento)
 
+        # Si hay varios seguimientos de una misma persona en el Excel, conservar únicamente el más nuevo
+        duplicados_descartados = 0
+        if seguimientos_a_guardar:
+            por_afiliado = {}
+            for orden_idx, seg in enumerate(seguimientos_a_guardar):
+                por_afiliado.setdefault(seg.afiliado_id, []).append((orden_idx, seg))
+
+            deduplicados = []
+            for af_id, items in por_afiliado.items():
+                if len(items) == 1:
+                    deduplicados.append(items[0][1])
+                else:
+                    duplicados_descartados += len(items) - 1
+                    items_ord = sorted(items, key=lambda par: (par[1].fecha or datetime.min, par[0]))
+                    mas_nuevo = items_ord[-1][1]
+                    if not mas_nuevo.ultimo_contacto:
+                        fechas_previas = [
+                            p.fecha.strftime("%Y-%m-%d")
+                            for _, p in items_ord[:-1]
+                            if p.fecha and mas_nuevo.fecha and p.fecha.date() < mas_nuevo.fecha.date()
+                        ]
+                        if fechas_previas:
+                            mas_nuevo.ultimo_contacto = fechas_previas[-1]
+                    for _, prev in reversed(items_ord[:-1]):
+                        for attr in (
+                            "telefono", "telefono_alt", "mail", "estado_carnet",
+                            "organizacion", "vinculo", "referencia_gremial", "certificador_afiliacion"
+                        ):
+                            if not getattr(mas_nuevo, attr) and getattr(prev, attr):
+                                setattr(mas_nuevo, attr, getattr(prev, attr))
+                    deduplicados.append(mas_nuevo)
+            seguimientos_a_guardar = deduplicados
+
         total_filas = len(df)
         total_validos = len(seguimientos_a_guardar)
         total_omitidos = len(errores)
 
         print(f"\n📊 Total filas procesadas: {total_filas}")
+        if duplicados_descartados > 0:
+            print(f"🔄 Duplicados consolidados en su versión más nueva: {duplicados_descartados}")
         print(f"✅ Filas válidas a guardar: {total_validos}")
         if total_omitidos > 0:
             print(f"⚠️ Filas omitidas: {total_omitidos}")
@@ -287,13 +424,56 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
             }
 
         # Guardado en base de datos
+        models.asegurar_columnas_afiliados(engine)
+
         if limpiar:
             print("🧹 Limpiando seguimientos anteriores (--limpiar activado)...")
             db.query(models.Seguimiento).delete()
             db.commit()
 
+        # Normalizar hora de 'fecha' a 00:00:00 para compatibilidad estricta con
+        # SeguimientoResponse.fecha: Optional[date] en Pydantic v2 (evita date_from_datetime_inexact)
+        for seg in seguimientos_a_guardar:
+            if isinstance(seg.fecha, datetime):
+                seg.fecha = seg.fecha.replace(hour=0, minute=0, second=0, microsecond=0)
+
         print(f"💾 Guardando {total_validos} seguimientos en la base de datos...")
         db.bulk_save_objects(seguimientos_a_guardar)
+
+        # Actualizar afiliación efectiva y datos de contacto en Afiliado desde el seguimiento más reciente
+        actualizaciones_afiliado = {}
+        for seg in sorted(seguimientos_a_guardar, key=lambda s: s.fecha or datetime.min):
+            if any([seg.organizacion, seg.referencia_gremial, seg.telefono, seg.telefono_alt, seg.mail]):
+                actual = actualizaciones_afiliado.setdefault(seg.afiliado_id, {})
+                if seg.organizacion:
+                    actual["organizacion"] = seg.organizacion
+                if seg.referencia_gremial:
+                    actual["referencia_gremial"] = seg.referencia_gremial
+                if seg.telefono:
+                    actual["telefono"] = seg.telefono
+                if seg.telefono_alt:
+                    actual["telefono_alternativo"] = seg.telefono_alt
+                if seg.mail:
+                    actual["mail"] = seg.mail
+
+        if actualizaciones_afiliado:
+            ids_actualizar = list(actualizaciones_afiliado.keys())
+            for i in range(0, len(ids_actualizar), 500):
+                lote_ids = ids_actualizar[i : i + 500]
+                afiliados_lote = db.query(models.Afiliado).filter(models.Afiliado.id.in_(lote_ids)).all()
+                for af in afiliados_lote:
+                    cambios = actualizaciones_afiliado.get(af.id, {})
+                    if "organizacion" in cambios:
+                        af.organizacion = cambios["organizacion"]
+                    if "referencia_gremial" in cambios:
+                        af.referencia_gremial = cambios["referencia_gremial"]
+                    if "telefono" in cambios:
+                        af.telefono = cambios["telefono"]
+                    if "telefono_alternativo" in cambios:
+                        af.telefono_alternativo = cambios["telefono_alternativo"]
+                    if "mail" in cambios:
+                        af.mail = cambios["mail"]
+
         db.commit()
         print("✅ ¡Seguimientos guardados con éxito!")
 
@@ -336,6 +516,9 @@ def main():
     if not ruta_archivo:
         if os.path.exists("seguimientos.xlsx"):
             ruta_archivo = "seguimientos.xlsx"
+            print(f"ℹ️ Usando archivo por defecto: '{ruta_archivo}'")
+        elif os.path.exists("seguimientos/seguimientos.xlsx"):
+            ruta_archivo = "seguimientos/seguimientos.xlsx"
             print(f"ℹ️ Usando archivo por defecto: '{ruta_archivo}'")
         elif os.path.exists("padrones/seguimientos.xlsx"):
             ruta_archivo = "padrones/seguimientos.xlsx"

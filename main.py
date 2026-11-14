@@ -9,13 +9,15 @@ from fastapi.responses import Response, RedirectResponse, FileResponse, Streamin
 import io
 import pandas as pd
 from passlib.context import CryptContext
-from sqlalchemy import func, case, distinct, cast, String
+from sqlalchemy import func, case, distinct, cast, String, and_
 from sqlalchemy.orm import Session, selectinload, with_loader_criteria
+import unicodedata
 
 import models
 from database import engine, SessionLocal
 
 models.Base.metadata.create_all(bind=engine)
+models.asegurar_columnas_afiliados(engine)
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 def get_db():
@@ -93,6 +95,7 @@ class AfiliadoResponse(BaseModel):
     fecha_afiliacion: Optional[str] = None
     profesion: Optional[str] = None
     novedad: Optional[str] = None
+    activo: Optional[bool] = True
 
     comuna: Optional[int] = None
     barrio: Optional[str] = None
@@ -102,8 +105,14 @@ class AfiliadoResponse(BaseModel):
     cp: Optional[str] = None
 
     telefono: Optional[str] = None
+    telefono_alternativo: Optional[str] = None
     telalt: Optional[str] = None
     mail: Optional[str] = None
+
+    organizacion: Optional[str] = None
+    referencia_gremial: Optional[str] = None
+    grupo: Optional[str] = None
+
     seguimientos: List[SeguimientoResponse] = []
 
 class AsignacionCircuitos(BaseModel):
@@ -122,7 +131,13 @@ class MarcarMilitanteRequest(BaseModel):
     mail: Optional[str] = None
 
 
-app = FastAPI()
+# En producción deshabilitamos la documentación interactiva (/docs y /redoc) por seguridad;
+# en local y staging queda habilitada para pruebas.
+app = FastAPI(
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
 
 
 # ==================================== HELPERS ====================================
@@ -186,13 +201,65 @@ class VerificadorDeRoles:
         return usuario
 
 
-def calcular_grafico_circuitos(permiso_comuna: int, db: Session, lista_circuitos: List[int] = []):
-    # 1. Armamos la consulta base con conteo de afiliados y contactados únicos
+def _quitar_acentos(s: str) -> str:
+    if not s:
+        return ""
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+
+def obtener_usuario_de_basica(basica: models.Basica, db: Session) -> Optional[models.User]:
+    if not basica or not basica.nombre_de_usuario:
+        return None
+    uname = basica.nombre_de_usuario.strip()
+    user = db.query(models.User).filter(models.User.usuario == uname).first()
+    if user:
+        return user
+    uname_sin_tilde = _quitar_acentos(uname)
+    if uname_sin_tilde != uname:
+        user = db.query(models.User).filter(models.User.usuario == uname_sin_tilde).first()
+        if user:
+            return user
+    return None
+
+
+def obtener_circuitos_basica(user_basica: Optional[models.User], permiso_comuna: int, db: Session) -> List[int]:
+    if user_basica and user_basica.permiso_circuitos:
+        circs = [int(c.circuito) for c in user_basica.permiso_circuitos if str(c.circuito).isdigit()]
+        if circs:
+            return circs
+    if user_basica:
+        circs_seg = [
+            int(r[0]) for r in db.query(distinct(models.Afiliado.circuito))
+            .join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+            .filter(
+                models.Seguimiento.usuario_id == user_basica.id,
+                models.Afiliado.comuna == permiso_comuna,
+                models.Afiliado.circuito.isnot(None),
+                models.Afiliado.activo == True
+            ).all()
+            if r[0] is not None and str(r[0]).isdigit()
+        ]
+        if circs_seg:
+            return sorted(circs_seg)
+    return [-1]
+
+
+def calcular_grafico_circuitos(
+    permiso_comuna: int,
+    db: Session,
+    lista_circuitos: List[int] = [],
+    usuario_id: Optional[int] = None
+):
+    cond_join = (models.Afiliado.id == models.Seguimiento.afiliado_id)
+    if usuario_id is not None:
+        cond_join = and_(cond_join, models.Seguimiento.usuario_id == usuario_id)
+
+    # 1. Armamos la consulta base con conteo de afiliados y contactados únicos (solo activos)
     query = db.query(
         models.Afiliado.circuito,
         func.count(func.distinct(models.Afiliado.id)).label("total_circuito"),
         func.count(func.distinct(case((models.Seguimiento.id != None, models.Afiliado.id)))).label("contactados")
-    ).outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+    ).outerjoin(models.Seguimiento, cond_join).filter(models.Afiliado.activo == True)
 
     # 2. Filtro territorial de comuna
     if permiso_comuna != 0:
@@ -240,12 +307,12 @@ def calcular_grafico_edades(permiso_comuna: int, db: Session, lista_circuitos: L
         else_="71+"
     ).label("rango")
 
-    # Hacemos la consulta agrupando por el rango que inventamos y el género
+    # Hacemos la consulta agrupando por el rango que inventamos y el género (solo activos)
     query_edades = db.query(
         rango_etario,
         models.Afiliado.genero,
         func.count(models.Afiliado.id)
-    )
+    ).filter(models.Afiliado.activo == True)
     if permiso_comuna != 0:
         query_edades = query_edades.filter(models.Afiliado.comuna == permiso_comuna)
 
@@ -272,7 +339,12 @@ def calcular_grafico_edades(permiso_comuna: int, db: Session, lista_circuitos: L
     }
 
 
-def calcular_grafico_estado_contacto(permiso_comuna: int, db: Session, lista_circuitos: List[int] = []):
+def calcular_grafico_estado_contacto(
+    permiso_comuna: int,
+    db: Session,
+    lista_circuitos: List[int] = [],
+    usuario_id: Optional[int] = None
+):
     query = db.query(
         # Bucket 1: Contactados (Agrupamos los casos positivos)
         func.count(func.distinct(case((
@@ -294,13 +366,16 @@ def calcular_grafico_estado_contacto(permiso_comuna: int, db: Session, lista_cir
         ))))
     ).join(
         models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
-    )
+    ).filter(models.Afiliado.activo == True)
 
     if permiso_comuna != 0:
         query = query.filter(models.Afiliado.comuna == permiso_comuna)
 
     if lista_circuitos and len(lista_circuitos) > 0:
         query = query.filter(models.Afiliado.circuito.in_(lista_circuitos))
+
+    if usuario_id is not None:
+        query = query.filter(models.Seguimiento.usuario_id == usuario_id)
 
     stats_estado = query.first()
 
@@ -310,7 +385,12 @@ def calcular_grafico_estado_contacto(permiso_comuna: int, db: Session, lista_cir
     }
 
 
-def calcular_grafico_recepcion_contacto(permiso_comuna: int, db: Session, lista_circuitos: List[int] = []):
+def calcular_grafico_recepcion_contacto(
+    permiso_comuna: int,
+    db: Session,
+    lista_circuitos: List[int] = [],
+    usuario_id: Optional[int] = None
+):
     # 2. TRADUCCIÓN PARA EL GRÁFICO DE RECEPCIÓN (Torta)
     query = db.query(
         # Bucket Buena
@@ -323,13 +403,16 @@ def calcular_grafico_recepcion_contacto(permiso_comuna: int, db: Session, lista_
         ))))
     ).join(
         models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
-    )
+    ).filter(models.Afiliado.activo == True)
 
     if permiso_comuna != 0:
         query = query.filter(models.Afiliado.comuna == permiso_comuna)
 
     if lista_circuitos and len(lista_circuitos) > 0:
         query = query.filter(models.Afiliado.circuito.in_(lista_circuitos))
+
+    if usuario_id is not None:
+        query = query.filter(models.Seguimiento.usuario_id == usuario_id)
 
     stats_recepcion = query.first()
 
@@ -339,7 +422,12 @@ def calcular_grafico_recepcion_contacto(permiso_comuna: int, db: Session, lista_
     }
 
 
-def calcular_tabla_cruzada(permiso_comuna: int, db: Session, lista_circuitos: List[int] = []):
+def calcular_tabla_cruzada(
+    permiso_comuna: int,
+    db: Session,
+    lista_circuitos: List[int] = [],
+    usuario_id: Optional[int] = None
+):
     # 1. Hacemos una consulta rápida trayendo los datos crudos agrupados
     query = db.query(
         models.Afiliado.fecha_nacimiento,
@@ -349,6 +437,7 @@ def calcular_tabla_cruzada(permiso_comuna: int, db: Session, lista_circuitos: Li
     ).join(
         models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
     ).filter(
+        models.Afiliado.activo == True,
         models.Seguimiento.resultado_contacto.in_([
             'No respondió – dejamos carta',
             'No respondió – no dejamos nada',
@@ -361,6 +450,9 @@ def calcular_tabla_cruzada(permiso_comuna: int, db: Session, lista_circuitos: Li
 
     if lista_circuitos and len(lista_circuitos) > 0:
         query = query.filter(models.Afiliado.circuito.in_(lista_circuitos))
+
+    if usuario_id is not None:
+        query = query.filter(models.Seguimiento.usuario_id == usuario_id)
 
     resultados_cruzados = query.group_by(
         models.Afiliado.fecha_nacimiento,
@@ -431,153 +523,265 @@ def calcular_tabla_cruzada(permiso_comuna: int, db: Session, lista_circuitos: Li
 
 from datetime import datetime
 
-def calcular_grafico_referencia_politica(permiso_comuna: int, db: Session):
+def calcular_grafico_referencia_politica(
+    permiso_comuna: int,
+    db: Session,
+    lista_circuitos: List[int] = [],
+    usuario_id: Optional[int] = None,
+    basica_id: Optional[int] = None
+):
     dict_afiliados = {}
 
-    # 1. Traemos a los Militantes (Son "La Cámpora" por defecto y tienen prioridad)
+    def obtener_eje(comuna_val, circuito_val):
+        if permiso_comuna == 0:
+            return f"C{comuna_val}" if comuna_val else "Sin"
+        return str(circuito_val) if circuito_val else "Sin"
+
+    # 1. Traemos a los Militantes (Son "La Cámpora" por defecto y tienen prioridad máxima)
     query_militantes = db.query(
         models.Afiliado.id,
+        models.Afiliado.comuna,
         models.Afiliado.circuito
     ).join(
         models.Militante, models.Afiliado.id == models.Militante.afiliado_id
-    )
+    ).filter(models.Afiliado.activo == True)
     
     if permiso_comuna != 0:
         query_militantes = query_militantes.filter(models.Afiliado.comuna == permiso_comuna)
+    if lista_circuitos and len(lista_circuitos) > 0:
+        query_militantes = query_militantes.filter(models.Afiliado.circuito.in_(lista_circuitos))
+    if basica_id is not None:
+        query_militantes = query_militantes.filter(models.Militante.basica_id == basica_id)
         
-    militantes_raw = query_militantes.all()
-
-    for afi_id, circuito in militantes_raw:
-        # Los marcamos con un flag 'es_militante' para protegerlos de ser sobreescritos
+    for afi_id, comuna_val, circuito_val in query_militantes.all():
         dict_afiliados[afi_id] = {
-            'circuito': circuito, 
-            'org': 'La Cámpora', 
+            'eje': obtener_eje(comuna_val, circuito_val),
+            'org': 'La Cámpora',
             'es_militante': True
         }
 
-    # 2. Traemos los datos crudos de Seguimientos
-    query_org = db.query(
+    # 2. Traemos la afiliación política cargada en el Padrón (Afiliado.organizacion)
+    query_padron_org = db.query(
         models.Afiliado.id,
+        models.Afiliado.comuna,
         models.Afiliado.circuito,
-        models.Seguimiento.organizacion,
-        models.Seguimiento.ultimo_contacto
-    ).join(
-        models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
+        models.Afiliado.organizacion
     ).filter(
-        models.Seguimiento.organizacion.isnot(None),
-        models.Seguimiento.organizacion != ""
+        models.Afiliado.activo == True,
+        models.Afiliado.organizacion.isnot(None),
+        models.Afiliado.organizacion != ""
     )
 
     if permiso_comuna != 0:
-        query_org = query_org.filter(models.Afiliado.comuna == permiso_comuna)
+        query_padron_org = query_padron_org.filter(models.Afiliado.comuna == permiso_comuna)
+    if lista_circuitos and len(lista_circuitos) > 0:
+        query_padron_org = query_padron_org.filter(models.Afiliado.circuito.in_(lista_circuitos))
 
-    registros_org = query_org.all()
-
-    # 3. Desduplicamos Seguimientos
-    for afi_id, circuito, org, fecha_contacto in registros_org:
-        # Si la persona ya está como militante, la salteamos. ¡Cero duplicados!
+    for afi_id, comuna_val, circuito_val, org_padron in query_padron_org.all():
         if afi_id in dict_afiliados and dict_afiliados[afi_id].get('es_militante'):
             continue
+        dict_afiliados[afi_id] = {
+            'eje': obtener_eje(comuna_val, circuito_val),
+            'org': org_padron,
+            'fecha': datetime.min
+        }
 
-        # Intentamos parsear la fecha
-        fecha_obj = datetime.min
-        if fecha_contacto:
-            try:
-                if isinstance(fecha_contacto, str):
-                    if '/' in fecha_contacto:
-                        fecha_obj = datetime.strptime(fecha_contacto.strip(), "%d/%m/%Y")
-                    elif '-' in fecha_contacto:
-                        fecha_obj = datetime.strptime(fecha_contacto.strip()[:10], "%Y-%m-%d")
-                else:
-                    fecha_obj = fecha_contacto
-            except Exception:
-                pass
+    # 3. Superponemos Seguimientos con organización informada (si modificaron la afiliación, pisan la del padrón)
+    query_org = db.query(
+        models.Afiliado.id,
+        models.Afiliado.comuna,
+        models.Afiliado.circuito,
+        models.Seguimiento.organizacion,
+        models.Seguimiento.fecha,
+        models.Seguimiento.id
+    ).join(
+        models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
+    ).filter(
+        models.Afiliado.activo == True,
+        models.Seguimiento.organizacion.isnot(None),
+        models.Seguimiento.organizacion != ""
+    ).order_by(models.Seguimiento.id.asc())
 
-        # Si es la primera vez que lo vemos, o si esta fecha es más nueva, lo guardamos
-        if afi_id not in dict_afiliados or fecha_obj > dict_afiliados[afi_id].get('fecha', datetime.min):
-            dict_afiliados[afi_id] = {'circuito': circuito, 'org': org, 'fecha': fecha_obj}
+    if permiso_comuna != 0:
+        query_org = query_org.filter(models.Afiliado.comuna == permiso_comuna)
+    if lista_circuitos and len(lista_circuitos) > 0:
+        query_org = query_org.filter(models.Afiliado.circuito.in_(lista_circuitos))
+    if usuario_id is not None:
+        query_org = query_org.filter(models.Seguimiento.usuario_id == usuario_id)
 
-    # 4. Sumamos los totales finales por circuito
+    for afi_id, comuna_val, circuito_val, org_seg, fecha_seg, seg_id in query_org.all():
+        if afi_id in dict_afiliados and dict_afiliados[afi_id].get('es_militante'):
+            continue
+        dict_afiliados[afi_id] = {
+            'eje': obtener_eje(comuna_val, circuito_val),
+            'org': org_seg,
+            'seg_id': seg_id
+        }
+
+    # 4. Sumamos los totales finales por eje (Comuna en Admin, Circuito en Comuna)
     orgs_permitidas = [
-        "La Cámpora", "NEP", "PxC", "Aliados", 
-        "Kirchnerismo no Organizado", "El Hormiguero", 
+        "La Cámpora", "NEP", "PxC", "PJ", "MOV. EVITA", "UC",
+        "El Hormiguero", "Aliados", "Kirchnerismo no Organizado",
         "Otro espacio (especificar)", "Sin organización"
     ]
     conteo_final = {}
 
     for afi_id, data in dict_afiliados.items():
-        circ = str(data['circuito']) if data['circuito'] else "Sin"
+        eje = data['eje']
         org_cruda = str(data['org']).strip()
-        
-        # Si la org no está en la lista principal, cae en "Otros"
         org = org_cruda if org_cruda in orgs_permitidas else "Otro espacio (especificar)"
         
-        if circ not in conteo_final:
-            conteo_final[circ] = {o: 0 for o in orgs_permitidas}
+        if eje not in conteo_final:
+            conteo_final[eje] = {o: 0 for o in orgs_permitidas}
         
-        conteo_final[circ][org] += 1
+        conteo_final[eje][org] += 1
 
-    # 5. Empaquetamos para el gráfico
-    circuitos_ordenados = sorted(list(conteo_final.keys()))
+    def orden_eje(clave: str):
+        num = clave.lstrip("C")
+        return (0, int(num)) if num.isdigit() else (1, clave)
+
+    ejes_ordenados = sorted(list(conteo_final.keys()), key=orden_eje)
     datasets_org = []
 
     for org in orgs_permitidas:
-        datasets_org.append({
-            "label": org,
-            "data": [conteo_final[c][org] for c in circuitos_ordenados]
-        })
+        serie = [conteo_final[e][org] for e in ejes_ordenados]
+        if sum(serie) > 0:
+            datasets_org.append({
+                "label": org,
+                "data": serie
+            })
 
     return {
-        "etiquetas": circuitos_ordenados,
+        "etiquetas": ejes_ordenados,
         "datasets": datasets_org
     }
 
 
-def calcular_ranking_comuna(db: Session):
-    resultados = (
-        db.query(
-            models.Afiliado.comuna,
-            func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
-            func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados")
+def calcular_ranking_comuna(db: Session, comuna: Optional[int] = None, agrupar_por: str = "circuito"):
+    if comuna and comuna != 0 and agrupar_por == "basica":
+        total_afiliados_comuna = (
+            db.query(func.count(distinct(models.Afiliado.id)))
+            .filter(models.Afiliado.comuna == comuna, models.Afiliado.activo == True)
+            .scalar() or 0
         )
-        .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
-        .filter(models.Afiliado.comuna.isnot(None))
-        .group_by(models.Afiliado.comuna)
-        .all()
-    )
+        basicas_comuna = (
+            db.query(models.Basica)
+            .filter(models.Basica.comuna == comuna)
+            .order_by(models.Basica.nombre)
+            .all()
+        )
+        basica_user_map = {}
+        for basica in basicas_comuna:
+            user_b = obtener_usuario_de_basica(basica, db)
+            basica_user_map[basica.id] = user_b.id if user_b else None
+
+        user_ids = [uid for uid in basica_user_map.values() if uid is not None]
+        contactados_por_user = {}
+        if user_ids:
+            filas_cont = (
+                db.query(
+                    models.Seguimiento.usuario_id,
+                    func.count(distinct(models.Afiliado.id)).label("total_contactados")
+                )
+                .join(models.Afiliado, models.Afiliado.id == models.Seguimiento.afiliado_id)
+                .filter(
+                    models.Afiliado.comuna == comuna,
+                    models.Afiliado.activo == True,
+                    models.Seguimiento.usuario_id.in_(user_ids)
+                )
+                .group_by(models.Seguimiento.usuario_id)
+                .all()
+            )
+            for uid, tot_c in filas_cont:
+                contactados_por_user[uid] = tot_c or 0
+
+        data = []
+        for basica in basicas_comuna:
+            uid = basica_user_map.get(basica.id)
+            tot_contactados = contactados_por_user.get(uid, 0) if uid is not None else 0
+            porcentaje = (tot_contactados / total_afiliados_comuna) * 100 if total_afiliados_comuna > 0 else 0.0
+            data.append({
+                "comuna": basica.nombre.strip(),
+                "porcentaje": round(porcentaje, 1),
+                "contactados": tot_contactados,
+                "total_afiliados": total_afiliados_comuna
+            })
+
+        return sorted(data, key=lambda x: (x["porcentaje"], x["contactados"]), reverse=True)
+
+    if comuna and comuna != 0:
+        resultados = (
+            db.query(
+                models.Afiliado.circuito.label("eje"),
+                func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
+                func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados")
+            )
+            .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+            .filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None), models.Afiliado.activo == True)
+            .group_by(models.Afiliado.circuito)
+            .all()
+        )
+    else:
+        resultados = (
+            db.query(
+                models.Afiliado.comuna.label("eje"),
+                func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
+                func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados")
+            )
+            .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+            .filter(models.Afiliado.comuna.isnot(None), models.Afiliado.activo == True)
+            .group_by(models.Afiliado.comuna)
+            .all()
+        )
     
     data = []
     for r in resultados:
         if r.total_afiliados > 0:
             porcentaje = (r.total_contactados / r.total_afiliados) * 100
             data.append({
-                "comuna": str(r.comuna),
-                "porcentaje": round(porcentaje, 1)
+                "comuna": str(r.eje),
+                "porcentaje": round(porcentaje, 1),
+                "contactados": r.total_contactados,
+                "total_afiliados": r.total_afiliados
             })
             
     # Ordenamos de mayor a menor para el gráfico
-    return sorted(data, key=lambda x: x["porcentaje"], reverse=True)
+    return sorted(data, key=lambda x: (x["porcentaje"], x["contactados"]), reverse=True)
 
 
-def calcular_grafico_cantidad_afiliados(db: Session):
-    resultados = (
-        db.query(
-            models.Afiliado.comuna,
-            func.count(models.Afiliado.id).label("total")
+def calcular_grafico_cantidad_afiliados(db: Session, comuna: Optional[int] = None):
+    if comuna and comuna != 0:
+        resultados = (
+            db.query(
+                models.Afiliado.circuito.label("eje"),
+                func.count(models.Afiliado.id).label("total")
+            )
+            .filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None), models.Afiliado.activo == True)
+            .group_by(models.Afiliado.circuito)
+            .order_by(models.Afiliado.circuito)
+            .all()
         )
-        .filter(models.Afiliado.comuna.isnot(None))
-        .group_by(models.Afiliado.comuna)
-        .order_by(models.Afiliado.comuna)
-        .all()
-    )
+    else:
+        resultados = (
+            db.query(
+                models.Afiliado.comuna.label("eje"),
+                func.count(models.Afiliado.id).label("total")
+            )
+            .filter(models.Afiliado.comuna.isnot(None), models.Afiliado.activo == True)
+            .group_by(models.Afiliado.comuna)
+            .order_by(models.Afiliado.comuna)
+            .all()
+        )
     
-    return [{"comuna": str(r.comuna), "total": r.total} for r in resultados]
+    return [{"comuna": str(r.eje), "total": r.total} for r in resultados]
 
 
-def calcular_grafico_estado_contacto_por_comuna(db: Session):
-    resultados = (
+def calcular_grafico_estado_contacto_por_comuna(db: Session, comuna: Optional[int] = None):
+    col_eje = models.Afiliado.circuito if (comuna and comuna != 0) else models.Afiliado.comuna
+
+    query = (
         db.query(
-            models.Afiliado.comuna,
+            col_eje.label("eje"),
             # Contamos afiliados únicos que fueron contactados
             func.count(distinct(
                 case(
@@ -606,9 +810,18 @@ def calcular_grafico_estado_contacto_por_comuna(db: Session):
             )).label("no_vive_mas_ahi")
         )
         .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
-        .filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
-        .group_by(models.Afiliado.comuna)
-        .order_by(models.Afiliado.comuna)
+        .filter(models.Afiliado.activo == True)
+    )
+
+    if comuna and comuna != 0:
+        query = query.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
+    else:
+        query = query.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
+
+    resultados = (
+        query
+        .group_by(col_eje)
+        .order_by(col_eje)
         .all()
     )
     
@@ -616,7 +829,7 @@ def calcular_grafico_estado_contacto_por_comuna(db: Session):
     data = []
     for r in resultados:
         data.append({
-            "comuna": str(r.comuna),
+            "comuna": str(r.eje),
             "contactado": r.contactado or 0,
             "no_respondio": r.no_respondio or 0,
             "no_vive_mas_ahi": r.no_vive_mas_ahi or 0
@@ -625,43 +838,83 @@ def calcular_grafico_estado_contacto_por_comuna(db: Session):
     return data
 
 
-def calcular_ranking_afines(db: Session):
-    # Ajustá estos strings a como estén guardados exactamente en tu DB
-    organizaciones_afines = ["Cámpora", "PxC", "NEP", "Adherente"]
-    
-    resultados = (  
+def calcular_ranking_afines(db: Session, comuna: Optional[int] = None):
+    organizaciones_afines = {"La Cámpora", "Cámpora", "LC", "PxC", "PXC", "NEP"}
+    por_circuito = bool(comuna and comuna != 0)
+    col_eje = models.Afiliado.circuito if por_circuito else models.Afiliado.comuna
+
+    # 1. Totales de afiliados y contactados reales (con al menos un Seguimiento) por comuna o circuito
+    query_totales = (
         db.query(
-            models.Afiliado.comuna,
+            col_eje.label("eje"),
             func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
             func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados"),
-            func.count(distinct(
-                case(
-                    (models.Seguimiento.organizacion.in_(organizaciones_afines), models.Seguimiento.afiliado_id)
-                )
-            )).label("total_afines")
         )
         .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
-        .filter(models.Afiliado.comuna.isnot(None))
-        .group_by(models.Afiliado.comuna)
+        .filter(models.Afiliado.activo == True)
+    )
+    if por_circuito:
+        query_totales = query_totales.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
+    else:
+        query_totales = query_totales.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
+
+    totales_eje = query_totales.group_by(col_eje).all()
+
+    # 2. Determinar afiliados afines (Padrón + Seguimientos + Militantes + Vínculo Adherente)
+    militantes_ids = {m[0] for m in db.query(models.Militante.afiliado_id).all()}
+
+    # Última organización y vínculo informados en Seguimientos por afiliado
+    seg_org_por_afiliado = {}
+    seg_adherentes_ids = set()
+    segs_raw = (
+        db.query(
+            models.Seguimiento.afiliado_id,
+            models.Seguimiento.organizacion,
+            models.Seguimiento.vinculo,
+        )
+        .order_by(models.Seguimiento.id.asc())
         .all()
     )
-    
+    for af_id, org_s, vinc_s in segs_raw:
+        if org_s and str(org_s).strip():
+            seg_org_por_afiliado[af_id] = str(org_s).strip()
+        if vinc_s and str(vinc_s).strip() == "Adherente":
+            seg_adherentes_ids.add(af_id)
+
+    afines_por_eje = {}
+    query_afiliados = db.query(models.Afiliado.id, col_eje, models.Afiliado.organizacion).filter(models.Afiliado.activo == True)
+    if por_circuito:
+        query_afiliados = query_afiliados.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
+    else:
+        query_afiliados = query_afiliados.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
+
+    for af_id, eje_val, org_padron in query_afiliados.all():
+        org_efectiva = seg_org_por_afiliado.get(af_id) or (str(org_padron).strip() if org_padron else "")
+        es_afin = (
+            (af_id in militantes_ids)
+            or (af_id in seg_adherentes_ids)
+            or (org_efectiva in organizaciones_afines)
+        )
+        if es_afin:
+            afines_por_eje[eje_val] = afines_por_eje.get(eje_val, 0) + 1
+
+    prefijo = "Circuito" if por_circuito else "Comuna"
     data = []
-    for r in resultados:
+    for r in totales_eje:
         if r.total_afiliados > 0:
+            total_afines = afines_por_eje.get(r.eje, 0)
             pct_contactados = (r.total_contactados / r.total_afiliados) * 100
-            # Evitar división por cero si nadie fue contactado en esa comuna
-            pct_afines = (r.total_afines / r.total_contactados) * 100 if r.total_contactados > 0 else 0
-            
+            pct_afines = (total_afines / r.total_afiliados) * 100
+
             data.append({
-                "comuna": f"Comuna {r.comuna}",
+                "comuna": f"{prefijo} {r.eje}",
                 "afiliados": r.total_afiliados,
                 "contactados": r.total_contactados,
+                "afines": total_afines,
                 "pct_contactados": round(pct_contactados, 1),
                 "pct_afines": round(pct_afines, 1)
             })
-            
-    # Ordenamos por porcentaje de afines de mayor a menor
+
     return sorted(data, key=lambda x: x["pct_afines"], reverse=True)
 
 
@@ -733,7 +986,7 @@ async def login_post(credenciales: LoginRequest, response: Response, db: Session
         value=token,
         httponly=True,
         max_age=3600,
-        secure=True, # Cámbialo a True cuando pases a producción
+        secure=settings.use_secure_cookie,
         samesite="lax"
     )
 
@@ -745,13 +998,14 @@ async def logout_post(response: Response):
     response.delete_cookie(
         key="access_token",
         httponly=True,
+        secure=settings.use_secure_cookie,
         samesite="lax"
     )
     return {"mensaje": "Logout exitoso."}
 
 
 @app.get("/afiliados", response_model=List[AfiliadoResponse])
-async def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
+def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
     if not usuario: 
         return RedirectResponse(url="/login")
         
@@ -846,6 +1100,12 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
         observaciones = request.seguimiento.observaciones
     )
 
+    # Si el seguimiento informa una nueva organización o referencia gremial, actualizamos también la ficha del afiliado
+    if request.seguimiento.organizacion and request.seguimiento.organizacion.strip():
+        afiliado_db.organizacion = request.seguimiento.organizacion.strip()
+    if request.seguimiento.referencia_gremial and request.seguimiento.referencia_gremial.strip():
+        afiliado_db.referencia_gremial = request.seguimiento.referencia_gremial.strip()
+
     try:
         db.add(nuevo_seguimiento)
         db.commit()
@@ -857,49 +1117,117 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
 
 
 @app.get("/kpis")
-async def kpis_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
+def kpis_get(
+    comuna: Optional[int] = None,
+    basica_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    usuario: dict = Depends(obtener_usuario)
+):
     permiso_comuna = int(usuario.get("permiso_comuna", -1))
-    es_basica = usuario.get("es_basica", False)
-    
-    query_base = db.query(models.Afiliado)
-    if permiso_comuna != 0:
-        query_base = query_base.filter(models.Afiliado.comuna == permiso_comuna)
-        if es_basica:
-            usuario_db = db.query(models.User).filter(models.User.usuario == usuario.get("sub")).first()
-            if usuario_db and usuario_db.permiso_circuitos:
-                lista_circuitos = [int(c.circuito) for c in usuario_db.permiso_circuitos if str(c.circuito).isdigit()]
-                if lista_circuitos:
-                    query_base = query_base.filter(models.Afiliado.circuito.in_(lista_circuitos))
+    es_basica = bool(usuario.get("es_basica", False))
+
+    effective_comuna = permiso_comuna
+    lista_circuitos = []
+    usuario_filtro_id = None
+    basica_filtro_id = None
+
+    if permiso_comuna == 0:
+        if comuna is not None and int(comuna) > 0:
+            effective_comuna = int(comuna)
+    elif permiso_comuna > 0 and not es_basica:
+        if basica_id is not None and int(basica_id) > 0:
+            basica = db.query(models.Basica).filter(
+                models.Basica.id == int(basica_id),
+                models.Basica.comuna == permiso_comuna
+            ).first()
+            if basica:
+                basica_filtro_id = basica.id
+                user_basica = obtener_usuario_de_basica(basica, db)
+                usuario_filtro_id = user_basica.id if user_basica else -1
+                lista_circuitos = obtener_circuitos_basica(user_basica, permiso_comuna, db)
+    elif permiso_comuna > 0 and es_basica:
+        usuario_db = db.query(models.User).filter(models.User.usuario == usuario.get("sub")).first()
+        usuario_filtro_id = usuario_db.id if usuario_db else -1
+        lista_circuitos = obtener_circuitos_basica(usuario_db, permiso_comuna, db)
+
+    query_base = db.query(models.Afiliado).filter(models.Afiliado.activo == True)
+    if effective_comuna != 0:
+        query_base = query_base.filter(models.Afiliado.comuna == effective_comuna)
+    if lista_circuitos and len(lista_circuitos) > 0:
+        query_base = query_base.filter(models.Afiliado.circuito.in_(lista_circuitos))
 
     total_afiliados = query_base.count()
     
-    total_contactados = query_base.join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)\
-        .with_entities(func.count(func.distinct(models.Afiliado.id))).scalar() or 0
+    # Cobertura: exclusivamente afiliados con al menos un Seguimiento real registrado
+    query_contactados = query_base.join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+    if usuario_filtro_id is not None:
+        query_contactados = query_contactados.filter(models.Seguimiento.usuario_id == usuario_filtro_id)
+    total_contactados = query_contactados.with_entities(func.count(func.distinct(models.Afiliado.id))).scalar() or 0
 
-    total_afiliacion_politica = query_base.join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)\
-        .filter(models.Seguimiento.organizacion != None, models.Seguimiento.organizacion != '')\
-        .with_entities(func.count(func.distinct(models.Afiliado.id))).scalar() or 0
+    # Afiliación política: afiliados con organización política (en Padrón, Seguimiento o Militantes), excluyendo 'Sin organización'
+    ids_padron_org = {
+        r[0] for r in query_base.filter(
+            models.Afiliado.organizacion.isnot(None),
+            models.Afiliado.organizacion != '',
+            models.Afiliado.organizacion != 'Sin organización'
+        ).with_entities(models.Afiliado.id).all()
+    }
+    ids_seg_org = {}
+    query_seg_org = (
+        query_base.join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+        .filter(models.Seguimiento.organizacion.isnot(None), models.Seguimiento.organizacion != '')
+    )
+    if usuario_filtro_id is not None:
+        query_seg_org = query_seg_org.filter(models.Seguimiento.usuario_id == usuario_filtro_id)
+
+    for af_id, org_s in (
+        query_seg_org
+        .order_by(models.Seguimiento.id.asc())
+        .with_entities(models.Afiliado.id, models.Seguimiento.organizacion)
+        .all()
+    ):
+        ids_seg_org[af_id] = str(org_s).strip()
+
+    query_militantes_kpi = query_base.join(models.Militante, models.Afiliado.id == models.Militante.afiliado_id)
+    if basica_filtro_id is not None:
+        query_militantes_kpi = query_militantes_kpi.filter(models.Militante.basica_id == basica_filtro_id)
+
+    ids_militantes = {
+        r[0] for r in query_militantes_kpi.with_entities(models.Afiliado.id).all()
+    }
+
+    ids_con_afiliacion = set(ids_padron_org) | set(ids_militantes)
+    for af_id, org_final in ids_seg_org.items():
+        if org_final == "Sin organización" and af_id not in ids_militantes:
+            ids_con_afiliacion.discard(af_id)
+        else:
+            ids_con_afiliacion.add(af_id)
+
+    total_afiliacion_politica = len(ids_con_afiliacion)
 
     return {
         "total_afiliados": total_afiliados,
         "total_contactados": total_contactados,
-        "porcentaje_afiliacion": round((total_afiliacion_politica / total_contactados * 100), 1) if total_contactados > 0 else 0,
+        "total_afiliacion_politica": total_afiliacion_politica,
+        "porcentaje_afiliacion": round((total_afiliacion_politica / total_afiliados * 100), 1) if total_afiliados > 0 else 0,
         "porcentaje_contacto": round((total_contactados / total_afiliados * 100), 1) if total_afiliados > 0 else 0
     }
 
 
 @app.get("/estadisticas_basica")
-async def estadisticas_basica_get(db: Session = Depends(get_db), usuario: dict = Depends(acceso_todos)):
+def estadisticas_basica_get(db: Session = Depends(get_db), usuario: dict = Depends(acceso_todos)):
     permiso_comuna = int(usuario.get("permiso_comuna", -1))
     usuario_db = db.query(models.User).filter(models.User.usuario == usuario.get("sub")).first()
     lista_circuitos = []
-    if usuario_db and usuario_db.es_basica and usuario_db.permiso_circuitos:
-        lista_circuitos = [int(c.circuito) for c in usuario_db.permiso_circuitos if str(c.circuito).isdigit()]
+    usuario_filtro_id = None
+    if usuario_db and usuario_db.es_basica:
+        usuario_filtro_id = usuario_db.id
+        lista_circuitos = obtener_circuitos_basica(usuario_db, permiso_comuna, db)
 
     grafico_edades = calcular_grafico_edades(permiso_comuna, db, lista_circuitos)
-    grafico_circuitos = calcular_grafico_circuitos(permiso_comuna, db, lista_circuitos)
-    grafico_estado_contacto = calcular_grafico_estado_contacto(permiso_comuna, db, lista_circuitos)
-    grafico_recepcion_contacto = calcular_grafico_recepcion_contacto(permiso_comuna, db, lista_circuitos)
+    grafico_circuitos = calcular_grafico_circuitos(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
+    grafico_estado_contacto = calcular_grafico_estado_contacto(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
+    grafico_recepcion_contacto = calcular_grafico_recepcion_contacto(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
 
     return {
         "grafico_edades": grafico_edades,
@@ -910,26 +1238,46 @@ async def estadisticas_basica_get(db: Session = Depends(get_db), usuario: dict =
 
 
 @app.get("/estadisticas_comuna")
-async def estadisticas_comuna_get(db: Session = Depends(get_db), usuario: dict = Depends(acceso_comuna)):
+def estadisticas_comuna_get(
+    basica_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    usuario: dict = Depends(acceso_comuna)
+):
     permiso_comuna = int(usuario.get("permiso_comuna", -1))
+    lista_circuitos = []
+    usuario_filtro_id = None
+    basica_filtro_id = None
+
+    if basica_id is not None and int(basica_id) > 0:
+        basica = db.query(models.Basica).filter(
+            models.Basica.id == int(basica_id),
+            models.Basica.comuna == permiso_comuna
+        ).first()
+        if basica:
+            basica_filtro_id = basica.id
+            user_basica = obtener_usuario_de_basica(basica, db)
+            usuario_filtro_id = user_basica.id if user_basica else -1
+            lista_circuitos = obtener_circuitos_basica(user_basica, permiso_comuna, db)
 
     # 1. Gráfico de distribución por circuito
-    grafico_circuitos = calcular_grafico_circuitos(permiso_comuna, db)
+    grafico_circuitos = calcular_grafico_circuitos(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
 
     # 2. Gráfico de división demográfica
-    grafico_edades = calcular_grafico_edades(permiso_comuna, db) 
+    grafico_edades = calcular_grafico_edades(permiso_comuna, db, lista_circuitos) 
 
     # 3. Gráfico del estado de los contactos (contactado, no contactado, no vive más aca) 
-    grafico_estado_contacto = calcular_grafico_estado_contacto(permiso_comuna, db)
+    grafico_estado_contacto = calcular_grafico_estado_contacto(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
 
     # 4. Gráfico de recepción del contacto (buena o mala)
-    grafico_recepcion_contacto = calcular_grafico_recepcion_contacto(permiso_comuna, db)
+    grafico_recepcion_contacto = calcular_grafico_recepcion_contacto(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
 
     # 5. Gráfico tabla no respondio / buena recepcion, separado por sexo y edad
-    grafico_tabla_cruzada = calcular_tabla_cruzada(permiso_comuna, db)
+    grafico_tabla_cruzada = calcular_tabla_cruzada(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
 
     # 6. Gráfico referencia política
-    grafico_referencia_politica = calcular_grafico_referencia_politica(permiso_comuna, db)
+    grafico_referencia_politica = calcular_grafico_referencia_politica(
+        permiso_comuna, db, lista_circuitos, usuario_filtro_id, basica_filtro_id
+    )
 
     return {
         "grafico_circuitos": grafico_circuitos,
@@ -942,24 +1290,32 @@ async def estadisticas_comuna_get(db: Session = Depends(get_db), usuario: dict =
 
 
 @app.get("/estadisticas_admin")
-async def estadisticas_admin_get(db: Session = Depends(get_db), usuario: dict = Depends(acceso_admin)):
-    # 1. Gráfico de ranking por comunas
-    grafico_ranking_comuna = calcular_ranking_comuna(db)
+def estadisticas_admin_get(
+    comuna: Optional[int] = None,
+    agrupar_ranking: Optional[str] = "circuito",
+    db: Session = Depends(get_db),
+    usuario: dict = Depends(acceso_admin)
+):
+    comuna_filtro = int(comuna) if (comuna is not None and int(comuna) > 0) else 0
+    agrupar_modo = "basica" if (comuna_filtro > 0 and agrupar_ranking == "basica") else "circuito"
 
-    # 2. Gráfico de cantidad de afiliados por comuna
-    grafico_cantidad_afiliados = calcular_grafico_cantidad_afiliados(db)
+    # 1. Gráfico de ranking por comunas (o por circuitos / básicas si comuna_filtro > 0)
+    grafico_ranking_comuna = calcular_ranking_comuna(db, comuna_filtro, agrupar_modo)
+
+    # 2. Gráfico de cantidad de afiliados por comuna (o por circuito si comuna_filtro > 0)
+    grafico_cantidad_afiliados = calcular_grafico_cantidad_afiliados(db, comuna_filtro)
 
     # 3. Gráfico de división demográfica
-    grafico_edades = calcular_grafico_edades(0, db)
+    grafico_edades = calcular_grafico_edades(comuna_filtro, db)
 
-    # 4. Gráfico del estado de los contactos (contactado, no contactado, no vive más aca)
-    grafico_estado_contacto = calcular_grafico_estado_contacto_por_comuna(db)
+    # 4. Gráfico del estado de los contactos (por comuna o por circuito)
+    grafico_estado_contacto = calcular_grafico_estado_contacto_por_comuna(db, comuna_filtro)
 
     # 5. Gráfico referencia política
-    grafico_referencia_politica = calcular_grafico_referencia_politica(0, db)
+    grafico_referencia_politica = calcular_grafico_referencia_politica(comuna_filtro, db)
 
     # 6. Gráfico ranking afines
-    grafico_ranking_afines = calcular_ranking_afines(db)
+    grafico_ranking_afines = calcular_ranking_afines(db, comuna_filtro)
 
     return {
         "grafico_ranking_comuna": grafico_ranking_comuna,
@@ -976,23 +1332,21 @@ def basicas_circuitos_get(db: Session = Depends(get_db), usuario: dict = Depends
     permiso_comuna = int(usuario.get('permiso_comuna'))
     es_basica = bool(usuario.get('es_basica'))
 
-
-    # Unimos Basica con User a través del nombre de usuario
-    query = db.query(models.Basica, models.User).join(
-        models.User, models.Basica.nombre_de_usuario == models.User.usuario
-    ).filter(models.User.es_basica == True)
-
+    query_basicas = db.query(models.Basica)
     if permiso_comuna != 0 and not es_basica:
-        query = query.filter(models.Basica.comuna == permiso_comuna)
+        query_basicas = query_basicas.filter(models.Basica.comuna == permiso_comuna)
 
-    query = query.all()
+    basicas_db = query_basicas.order_by(models.Basica.comuna, models.Basica.nombre).all()
 
     resultado = []
-    for basica, user in query:
+    for basica in basicas_db:
+        user = obtener_usuario_de_basica(basica, db)
+        if not user or not user.es_basica:
+            continue
         circuitos = [c.circuito for c in user.permiso_circuitos]
         resultado.append({
             "basica_id": basica.id,
-            "nombre": basica.nombre,
+            "nombre": basica.nombre.strip(),
             "barrio": basica.barrio,
             "comuna": basica.comuna,
             "usuario_id": user.id,
@@ -1147,7 +1501,8 @@ async def exportar_xlsx_post(
         "id", "dni", "apellido", "nombre", "genero", "fecha_nacimiento",
         "fecha_afiliacion", "profesion", "comuna", "barrio", "circuito",
         "domicilio", "piso_dpto", "cp", "telefono", "telefono_alternativo",
-        "mail", "tipo_documento", "novedad"
+        "mail", "organizacion", "referencia_gremial", "grupo",
+        "tipo_documento", "novedad", "activo"
     ]
 
     selected_set = set(request.columnas).union(mandatory_cols)
@@ -1171,8 +1526,12 @@ async def exportar_xlsx_post(
         "telefono": "Teléfono",
         "telefono_alternativo": "Teléfono Alternativo",
         "mail": "Correo Electrónico",
+        "organizacion": "Organización",
+        "referencia_gremial": "Referencia Gremial",
+        "grupo": "Grupo",
         "tipo_documento": "Tipo Documento",
-        "novedad": "Novedad"
+        "novedad": "Novedad",
+        "activo": "Estado Padrón"
     }
 
     seg_fields = [
@@ -1181,9 +1540,9 @@ async def exportar_xlsx_post(
         ("quien_cargo", "Operador / Quién Cargó"),
         ("resultado_contacto", "Resultado Contacto"),
         ("estado_carnet", "Estado Carnet"),
-        ("organizacion", "Organización"),
+        ("organizacion", "Organización (Contacto)"),
         ("vinculo", "Vínculo"),
-        ("referencia_gremial", "Referencia Gremial"),
+        ("referencia_gremial", "Ref. Gremial (Contacto)"),
         ("quien_atendio", "Quién Atendió"),
         ("certificador_afiliacion", "Certificador Afiliación"),
         ("requiere_seguimiento", "Requiere Seguimiento"),
@@ -1201,9 +1560,20 @@ async def exportar_xlsx_post(
         return str(v)
 
     def extract_afiliado(a):
+        segs_ord = sorted(a.seguimientos, key=lambda s: (s.id or 0), reverse=True) if a.seguimientos else []
+        org_seg = next((s.organizacion.strip() for s in segs_ord if s.organizacion and s.organizacion.strip()), None)
+        gremio_seg = next((s.referencia_gremial.strip() for s in segs_ord if s.referencia_gremial and s.referencia_gremial.strip()), None)
+
         row = {}
         for c in active_cols:
-            val = getattr(a, c, "")
+            if c == "organizacion":
+                val = org_seg if org_seg else (a.organizacion or "")
+            elif c == "referencia_gremial":
+                val = gremio_seg if gremio_seg else (a.referencia_gremial or "")
+            elif c == "activo":
+                val = "Activo" if getattr(a, "activo", True) else "Inactivo"
+            else:
+                val = getattr(a, c, "")
             row[col_labels.get(c, c)] = format_val(val)
         return row
 
@@ -1293,6 +1663,15 @@ async def exportar_xlsx_post(
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 
+
+@app.middleware("http")
+async def no_cache_static_assets(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/js/") or request.url.path.startswith("/css/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 app.mount("/css", StaticFiles(directory="static/css"), name="css")
 app.mount("/js", StaticFiles(directory="static/js"), name="js")

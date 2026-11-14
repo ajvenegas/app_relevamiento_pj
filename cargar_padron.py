@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 from database import SessionLocal, engine
 import models
@@ -43,87 +44,79 @@ def parsear_direccion(direccion_cruda):
     return direccion_real, depto_final, cp
 
 
-# 1. Aseguramos que la tabla afiliados exista
+# 1. Aseguramos que la tabla afiliados y sus columnas de afiliación y activo existan
 models.Base.metadata.create_all(bind=engine)
+models.asegurar_columnas_afiliados(engine)
 
 db = SessionLocal()
 
 print("⏳ Leyendo archivos Excel (esto puede demorar unos segundos)...")
 
-# Cargar los Excel llenando los campos vacíos (NaN) con un string vacío
-df_viejo = pd.read_excel("padrones/padron_2025.xlsx").fillna("")
-df_nuevo = pd.read_excel("padrones/padron_2026.xlsx").fillna("")
+# Cargar los padrones anteriores llenando los campos vacíos (NaN) con un string vacío
+df_2025 = pd.read_excel("padrones/padron_2025.xlsx").fillna("")
+df_2026 = pd.read_excel("padrones/padron_2026.xlsx").fillna("")
 
-# Asegurar que el DNI sea texto para evitar problemas de formato (ej. 35.000.000.0)
-df_viejo['Matrícula'] = df_viejo['Matrícula'].astype(str).str.strip().str.replace(".0", "")
-df_nuevo['Matrícula'] = df_nuevo['Matrícula'].astype(str).str.strip().str.replace(".0", "")
+# Asegurar que el DNI sea texto limpio para evitar problemas de formato (ej. 35.000.000.0)
+df_2025['Matrícula'] = (
+    df_2025['Matrícula'].astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.replace(".", "", regex=False)
+)
+df_2026['Matrícula'] = (
+    df_2026['Matrícula'].astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.replace(".", "", regex=False)
+)
 
-# Convertir a diccionarios usando el DNI como llave maestra para búsqueda instantánea
-padron_viejo = {row['Matrícula']: row for row in df_viejo.to_dict('records')}
-padron_nuevo = {row['Matrícula']: row for row in df_nuevo.to_dict('records')}
+padron_2025 = {row['Matrícula']: row for row in df_2025.to_dict('records') if row['Matrícula'].isdigit()}
+padron_2026 = {row['Matrícula']: row for row in df_2026.to_dict('records') if row['Matrícula'].isdigit()}
+
+# Cargar el padrón nuevo oficial (nuevo_padron_2026.xlsx) con afiliaciones políticas/sindicales
+ruta_nuevo_padron = "padrones/nuevo_padron_2026.xlsx"
+from actualizar_afiliaciones_padron import leer_afiliados_completos_excel
+print(f"⏳ Leyendo padrón nuevo y afiliaciones desde {ruta_nuevo_padron}...")
+padron_nuevo_actual, _ = leer_afiliados_completos_excel(ruta_nuevo_padron)
+print(f"📋 Afiliados activos en el padrón nuevo ({ruta_nuevo_padron}): {len(padron_nuevo_actual)}")
 
 afiliados_a_guardar = []
+dnis_guardados = set()
+activos_count = 0
+inactivos_count = 0
 
-print("🔍 Analizando novedades...")
+print("🔍 Analizando padrón nuevo (activos) y padrones anteriores (inactivos)...")
 
-# PASO A: Analizar el padrón nuevo (detectar Nuevos, Mudados y Normales)
-for dni, datos in padron_nuevo.items():
-
-    # Con esto no leemos la linea de los headers ni comunas que no sean de Argentina.
-    comuna = str(datos.get('Cod. Sección', '')).strip()
-    if comuna == 'Cod. Sección' or not comuna.isdigit():
+# PASO A: Cargar todos los afiliados del padrón nuevo como ACTIVOS (activo=True)
+for dni, datos_nuevo in padron_nuevo_actual.items():
+    if dni in dnis_guardados:
         continue
 
-    # Le saco los 0s a la izquierda de los códigos del circuito.
-    circuito_limpio = str(datos.get('Cod. Circuito', '')).strip().lstrip('0')
-    if not circuito_limpio.isdigit():
-        circuito_limpio = ""
-    novedad = ""
-
-    # Chequear si es nuevo o si se mudo.
-    if dni not in padron_viejo:
+    ref_viejo = padron_2025.get(dni) or padron_2026.get(dni)
+    if ref_viejo is None:
         novedad = "Nuevo"
-    elif padron_viejo[dni]['Domicilio'] != datos['Domicilio']:
-        novedad = "Mudado"
+    else:
+        dom_viejo, _, _ = parsear_direccion(str(ref_viejo.get('Domicilio', '')))
+        novedad = "Mudado" if dom_viejo != datos_nuevo.get("domicilio", "") else ""
 
-    # Separo y limpio los datos del domicilio
-    domicilio, piso_dpto, cp = parsear_direccion(str(datos.get('Domicilio', '')))
+    datos_afiliado = dict(datos_nuevo)
+    datos_afiliado["novedad"] = novedad
+    datos_afiliado["activo"] = True
 
-    # Mapeamos los datos del Excel al Modelo de SQLAlchemy
-    afiliado = models.Afiliado(
-        dni=dni,
-        tipo_documento=str(datos.get('Tipo documento', '')),
-        apellido=str(datos.get('Apellido', '')),
-        nombre=str(datos.get('Nombre', '')),
-        genero=str(datos.get('Género', '')),
-        fecha_nacimiento=str(datos.get('Fecha nacimiento', '')),
-        fecha_afiliacion=str(datos.get('Fecha afiliación', '')),
-        profesion=str(datos.get('Profesión', '')),
-        novedad=novedad,
-        comuna=int(comuna),
-        barrio=str(datos.get('Circuito', '')),
-        circuito=circuito_limpio,
-        domicilio=domicilio,
-        piso_dpto=piso_dpto,
-        cp=cp
-    )
+    afiliados_a_guardar.append(models.Afiliado(**datos_afiliado))
+    dnis_guardados.add(dni)
+    activos_count += 1
 
-    afiliados_a_guardar.append(afiliado)
+# PASO B: Cargar las personas que estaban en padrones viejos (2026 anterior o 2025)
+# pero que YA NO están en el padrón nuevo, marcadas como INACTIVAS (activo=False)
+for fuente_vieja in (padron_2026, padron_2025):
+    for dni, datos in fuente_vieja.items():
+        if dni in dnis_guardados:
+            continue
 
-# PASO B: Analizar los que desaparecieron (Difuntos o Bajas)
-for dni, datos in padron_viejo.items():
-    comuna = str(datos.get('Cod. Sección', '')).strip()
-    if dni not in padron_nuevo and comuna.isdigit():
-        
-        # 1. SOLUCIÓN: Calcular el circuito para esta persona específica
-        circuito_limpio = str(datos.get('Cod. Circuito', '')).strip().lstrip('0')
-        if not circuito_limpio.isdigit():
-            circuito_limpio = ""
-            
-        # Separo y limpio los datos del domicilio
+        comuna = str(datos.get('Cod. Sección', '')).strip().replace(".0", "")
+        if not comuna.isdigit():
+            continue
+
+        circuito_limpio = str(datos.get('Cod. Circuito', '')).strip().replace(".0", "").lstrip('0')
+        circuito_val = int(circuito_limpio) if circuito_limpio.isdigit() else None
+
         domicilio, piso_dpto, cp = parsear_direccion(str(datos.get('Domicilio', '')))
-        
-        # Los agregamos a la base usando sus datos viejos, pero marcados
+
         afiliado = models.Afiliado(
             dni=dni,
             tipo_documento=str(datos.get('Tipo documento', '')),
@@ -134,16 +127,22 @@ for dni, datos in padron_viejo.items():
             fecha_afiliacion=str(datos.get('Fecha afiliación', '')),
             profesion=str(datos.get('Profesión', '')),
             novedad="Baja",
+            activo=False,
             comuna=int(comuna),
-            barrio=str(datos.get('Circuito', '')), # Nota: ¿barrio extrae de la columna 'Circuito'?
-            circuito=circuito_limpio,
+            barrio=str(datos.get('Circuito', '')),
+            circuito=circuito_val,
             domicilio=domicilio,
             piso_dpto=piso_dpto,
-            cp=cp
+            cp=cp,
+            organizacion=None,
+            referencia_gremial=None,
+            grupo=None,
         )
         afiliados_a_guardar.append(afiliado)
+        dnis_guardados.add(dni)
+        inactivos_count += 1
 
-print(f"💾 Guardando {len(afiliados_a_guardar)} afiliados en la base de datos...")
+print(f"💾 Guardando {len(afiliados_a_guardar)} afiliados en la base de datos ({activos_count} activos, {inactivos_count} inactivos)...")
 
 try:
     print("🧹 Limpiando base de datos anterior...")

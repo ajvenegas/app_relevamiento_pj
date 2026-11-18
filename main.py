@@ -12,6 +12,8 @@ from passlib.context import CryptContext
 from sqlalchemy import func, case, distinct, cast, String, and_
 from sqlalchemy.orm import Session, selectinload, with_loader_criteria
 import unicodedata
+import threading
+import time
 
 import models
 from database import engine, SessionLocal
@@ -19,6 +21,31 @@ from database import engine, SessionLocal
 models.Base.metadata.create_all(bind=engine)
 models.asegurar_columnas_afiliados(engine)
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+STATS_CACHE_TTL_SECONDS = 300
+_stats_cache = {}
+_stats_cache_lock = threading.Lock()
+
+
+def obtener_de_cache(clave):
+    ahora = time.monotonic()
+    with _stats_cache_lock:
+        entrada = _stats_cache.get(clave)
+        if entrada and entrada[0] > ahora:
+            return entrada[1]
+        if entrada:
+            _stats_cache.pop(clave, None)
+    return None
+
+
+def guardar_en_cache(clave, valor, ttl: int = STATS_CACHE_TTL_SECONDS):
+    with _stats_cache_lock:
+        _stats_cache[clave] = (time.monotonic() + ttl, valor)
+
+
+def invalidar_cache_estadisticas():
+    with _stats_cache_lock:
+        _stats_cache.clear()
 
 def get_db():
     db=SessionLocal()
@@ -709,42 +736,45 @@ def calcular_ranking_comuna(db: Session, comuna: Optional[int] = None, agrupar_p
 
         return sorted(data, key=lambda x: (x["porcentaje"], x["contactados"]), reverse=True)
 
-    if comuna and comuna != 0:
-        resultados = (
-            db.query(
-                models.Afiliado.circuito.label("eje"),
-                func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
-                func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados")
-            )
-            .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
-            .filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None), models.Afiliado.activo == True)
-            .group_by(models.Afiliado.circuito)
-            .all()
+    por_circuito = bool(comuna and comuna != 0)
+    col_eje = models.Afiliado.circuito if por_circuito else models.Afiliado.comuna
+
+    q_totales = db.query(
+        col_eje.label("eje"),
+        func.count(models.Afiliado.id).label("total_afiliados"),
+    ).filter(models.Afiliado.activo == True)
+
+    q_contactados = (
+        db.query(
+            col_eje.label("eje"),
+            func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados"),
         )
+        .join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+        .filter(models.Afiliado.activo == True)
+    )
+
+    if por_circuito:
+        q_totales = q_totales.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
+        q_contactados = q_contactados.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
     else:
-        resultados = (
-            db.query(
-                models.Afiliado.comuna.label("eje"),
-                func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
-                func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados")
-            )
-            .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
-            .filter(models.Afiliado.comuna.isnot(None), models.Afiliado.activo == True)
-            .group_by(models.Afiliado.comuna)
-            .all()
-        )
-    
+        q_totales = q_totales.filter(models.Afiliado.comuna.isnot(None))
+        q_contactados = q_contactados.filter(models.Afiliado.comuna.isnot(None))
+
+    totales_map = {r.eje: r.total_afiliados for r in q_totales.group_by(col_eje).all()}
+    contactados_map = {r.eje: r.total_contactados for r in q_contactados.group_by(col_eje).all()}
+
     data = []
-    for r in resultados:
-        if r.total_afiliados > 0:
-            porcentaje = (r.total_contactados / r.total_afiliados) * 100
+    for eje, total_afiliados in totales_map.items():
+        if total_afiliados > 0:
+            total_contactados = contactados_map.get(eje, 0)
+            porcentaje = (total_contactados / total_afiliados) * 100
             data.append({
-                "comuna": str(r.eje),
+                "comuna": str(eje),
                 "porcentaje": round(porcentaje, 1),
-                "contactados": r.total_contactados,
-                "total_afiliados": r.total_afiliados
+                "contactados": total_contactados,
+                "total_afiliados": total_afiliados
             })
-            
+
     # Ordenamos de mayor a menor para el gráfico
     return sorted(data, key=lambda x: (x["porcentaje"], x["contactados"]), reverse=True)
 
@@ -777,8 +807,10 @@ def calcular_grafico_cantidad_afiliados(db: Session, comuna: Optional[int] = Non
 
 
 def calcular_grafico_estado_contacto_por_comuna(db: Session, comuna: Optional[int] = None):
-    col_eje = models.Afiliado.circuito if (comuna and comuna != 0) else models.Afiliado.comuna
+    por_circuito = bool(comuna and comuna != 0)
+    col_eje = models.Afiliado.circuito if por_circuito else models.Afiliado.comuna
 
+    q_ejes = db.query(col_eje).filter(models.Afiliado.activo == True)
     query = (
         db.query(
             col_eje.label("eje"),
@@ -788,53 +820,54 @@ def calcular_grafico_estado_contacto_por_comuna(db: Session, comuna: Optional[in
                     (models.Seguimiento.resultado_contacto.in_([
                         'Contactado – buena recepción',
                         'Contactado – mala recepción'
-                    ]), models.Afiliado.id)
+                    ]), models.Seguimiento.afiliado_id)
                 )
             )).label("contactado"),
-            
+
             # Contamos afiliados únicos que "No respondió"
             func.count(distinct(
                 case(
                     (models.Seguimiento.resultado_contacto.in_([
                         'No respondió – dejamos carta',
                         'No respondió – no dejamos nada'
-                    ]), models.Afiliado.id)
+                    ]), models.Seguimiento.afiliado_id)
                 )
             )).label("no_respondio"),
-            
+
             # Contamos afiliados únicos que "No vive más ahí"
             func.count(distinct(
                 case(
-                    (models.Seguimiento.resultado_contacto == 'No vive más ahí / se mudó', models.Afiliado.id)
+                    (models.Seguimiento.resultado_contacto == 'No vive más ahí / se mudó', models.Seguimiento.afiliado_id)
                 )
             )).label("no_vive_mas_ahi")
         )
-        .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+        .join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
         .filter(models.Afiliado.activo == True)
     )
 
-    if comuna and comuna != 0:
+    if por_circuito:
+        q_ejes = q_ejes.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
         query = query.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
     else:
+        q_ejes = q_ejes.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
         query = query.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
 
-    resultados = (
-        query
-        .group_by(col_eje)
-        .order_by(col_eje)
-        .all()
-    )
-    
+    ejes = sorted([r[0] for r in q_ejes.distinct().all()])
+    resultados_map = {
+        r.eje: r for r in query.group_by(col_eje).all()
+    }
+
     # Armamos la lista de diccionarios con el formato exacto que espera Chart.js
     data = []
-    for r in resultados:
+    for eje in ejes:
+        r = resultados_map.get(eje)
         data.append({
-            "comuna": str(r.eje),
-            "contactado": r.contactado or 0,
-            "no_respondio": r.no_respondio or 0,
-            "no_vive_mas_ahi": r.no_vive_mas_ahi or 0
+            "comuna": str(eje),
+            "contactado": (r.contactado or 0) if r else 0,
+            "no_respondio": (r.no_respondio or 0) if r else 0,
+            "no_vive_mas_ahi": (r.no_vive_mas_ahi or 0) if r else 0
         })
-        
+
     return data
 
 
@@ -843,27 +876,35 @@ def calcular_ranking_afines(db: Session, comuna: Optional[int] = None):
     por_circuito = bool(comuna and comuna != 0)
     col_eje = models.Afiliado.circuito if por_circuito else models.Afiliado.comuna
 
-    # 1. Totales de afiliados y contactados reales (con al menos un Seguimiento) por comuna o circuito
-    query_totales = (
-        db.query(
-            col_eje.label("eje"),
-            func.count(distinct(models.Afiliado.id)).label("total_afiliados"),
-            func.count(distinct(models.Seguimiento.afiliado_id)).label("total_contactados"),
-        )
-        .outerjoin(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+    def _aplicar_filtro_eje(q):
+        if por_circuito:
+            return q.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
+        return q.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
+
+    # 1. Totales de afiliados y contactados reales (en 2 consultas rápidas sin outerjoin masivo)
+    q_totales = _aplicar_filtro_eje(
+        db.query(col_eje.label("eje"), func.count(models.Afiliado.id).label("total"))
         .filter(models.Afiliado.activo == True)
     )
-    if por_circuito:
-        query_totales = query_totales.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
-    else:
-        query_totales = query_totales.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
+    totales_map = {r.eje: r.total for r in q_totales.group_by(col_eje).all()}
 
-    totales_eje = query_totales.group_by(col_eje).all()
+    q_contactados = _aplicar_filtro_eje(
+        db.query(col_eje.label("eje"), func.count(distinct(models.Seguimiento.afiliado_id)).label("total"))
+        .join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
+        .filter(models.Afiliado.activo == True)
+    )
+    contactados_map = {r.eje: r.total for r in q_contactados.group_by(col_eje).all()}
 
-    # 2. Determinar afiliados afines (Padrón + Seguimientos + Militantes + Vínculo Adherente)
+    # 2. Conteo base de afines según Padrón directo en SQL
+    q_afines_padron = _aplicar_filtro_eje(
+        db.query(col_eje.label("eje"), func.count(models.Afiliado.id).label("total"))
+        .filter(models.Afiliado.activo == True, models.Afiliado.organizacion.in_(organizaciones_afines))
+    )
+    afines_por_eje = {r.eje: r.total for r in q_afines_padron.group_by(col_eje).all()}
+
+    # 3. Ajustes por Militantes y Seguimientos (solo sobre los IDs involucrados)
     militantes_ids = {m[0] for m in db.query(models.Militante.afiliado_id).all()}
 
-    # Última organización y vínculo informados en Seguimientos por afiliado
     seg_org_por_afiliado = {}
     seg_adherentes_ids = set()
     segs_raw = (
@@ -881,35 +922,40 @@ def calcular_ranking_afines(db: Session, comuna: Optional[int] = None):
         if vinc_s and str(vinc_s).strip() == "Adherente":
             seg_adherentes_ids.add(af_id)
 
-    afines_por_eje = {}
-    query_afiliados = db.query(models.Afiliado.id, col_eje, models.Afiliado.organizacion).filter(models.Afiliado.activo == True)
-    if por_circuito:
-        query_afiliados = query_afiliados.filter(models.Afiliado.comuna == comuna, models.Afiliado.circuito.isnot(None))
-    else:
-        query_afiliados = query_afiliados.filter(models.Afiliado.comuna.isnot(None), models.Afiliado.comuna != 0)
-
-    for af_id, eje_val, org_padron in query_afiliados.all():
-        org_efectiva = seg_org_por_afiliado.get(af_id) or (str(org_padron).strip() if org_padron else "")
-        es_afin = (
-            (af_id in militantes_ids)
-            or (af_id in seg_adherentes_ids)
-            or (org_efectiva in organizaciones_afines)
+    ids_especiales = list(militantes_ids | seg_adherentes_ids | set(seg_org_por_afiliado.keys()))
+    for i in range(0, len(ids_especiales), 500):
+        lote_ids = ids_especiales[i:i + 500]
+        q_lote = _aplicar_filtro_eje(
+            db.query(models.Afiliado.id, col_eje, models.Afiliado.organizacion)
+            .filter(models.Afiliado.activo == True, models.Afiliado.id.in_(lote_ids))
         )
-        if es_afin:
-            afines_por_eje[eje_val] = afines_por_eje.get(eje_val, 0) + 1
+        for af_id, eje_val, org_padron in q_lote.all():
+            padron_str = str(org_padron).strip() if org_padron else ""
+            estaba_en_padron_afin = padron_str in organizaciones_afines
+            org_efectiva = seg_org_por_afiliado.get(af_id) or padron_str
+            es_afin_ahora = (
+                (af_id in militantes_ids)
+                or (af_id in seg_adherentes_ids)
+                or (org_efectiva in organizaciones_afines)
+            )
+            if es_afin_ahora and not estaba_en_padron_afin:
+                afines_por_eje[eje_val] = afines_por_eje.get(eje_val, 0) + 1
+            elif estaba_en_padron_afin and not es_afin_ahora:
+                afines_por_eje[eje_val] = afines_por_eje.get(eje_val, 0) - 1
 
     prefijo = "Circuito" if por_circuito else "Comuna"
     data = []
-    for r in totales_eje:
-        if r.total_afiliados > 0:
-            total_afines = afines_por_eje.get(r.eje, 0)
-            pct_contactados = (r.total_contactados / r.total_afiliados) * 100
-            pct_afines = (total_afines / r.total_afiliados) * 100
+    for eje, total_afiliados in totales_map.items():
+        if total_afiliados > 0:
+            total_contactados = contactados_map.get(eje, 0)
+            total_afines = afines_por_eje.get(eje, 0)
+            pct_contactados = (total_contactados / total_afiliados) * 100
+            pct_afines = (total_afines / total_afiliados) * 100
 
             data.append({
-                "comuna": f"{prefijo} {r.eje}",
-                "afiliados": r.total_afiliados,
-                "contactados": r.total_contactados,
+                "comuna": f"{prefijo} {eje}",
+                "afiliados": total_afiliados,
+                "contactados": total_contactados,
                 "afines": total_afines,
                 "pct_contactados": round(pct_contactados, 1),
                 "pct_afines": round(pct_afines, 1)
@@ -1109,6 +1155,7 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
     try:
         db.add(nuevo_seguimiento)
         db.commit()
+        invalidar_cache_estadisticas()
         return {"ok": True, "mensaje": "Seguimiento guardado con éxito."}
     except Exception as e:
         db.rollback()   
@@ -1125,6 +1172,10 @@ def kpis_get(
 ):
     permiso_comuna = int(usuario.get("permiso_comuna", -1))
     es_basica = bool(usuario.get("es_basica", False))
+    cache_key = ("kpis", permiso_comuna, es_basica, usuario.get("sub") if es_basica else None, comuna, basica_id)
+    cached = obtener_de_cache(cache_key)
+    if cached is not None:
+        return cached
 
     effective_comuna = permiso_comuna
     lista_circuitos = []
@@ -1205,18 +1256,25 @@ def kpis_get(
 
     total_afiliacion_politica = len(ids_con_afiliacion)
 
-    return {
+    resultado = {
         "total_afiliados": total_afiliados,
         "total_contactados": total_contactados,
         "total_afiliacion_politica": total_afiliacion_politica,
         "porcentaje_afiliacion": round((total_afiliacion_politica / total_afiliados * 100), 1) if total_afiliados > 0 else 0,
         "porcentaje_contacto": round((total_contactados / total_afiliados * 100), 1) if total_afiliados > 0 else 0
     }
+    guardar_en_cache(cache_key, resultado)
+    return resultado
 
 
 @app.get("/estadisticas_basica")
 def estadisticas_basica_get(db: Session = Depends(get_db), usuario: dict = Depends(acceso_todos)):
     permiso_comuna = int(usuario.get("permiso_comuna", -1))
+    cache_key = ("estadisticas_basica", permiso_comuna, usuario.get("sub") if usuario.get("es_basica") else None)
+    cached = obtener_de_cache(cache_key)
+    if cached is not None:
+        return cached
+
     usuario_db = db.query(models.User).filter(models.User.usuario == usuario.get("sub")).first()
     lista_circuitos = []
     usuario_filtro_id = None
@@ -1229,12 +1287,14 @@ def estadisticas_basica_get(db: Session = Depends(get_db), usuario: dict = Depen
     grafico_estado_contacto = calcular_grafico_estado_contacto(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
     grafico_recepcion_contacto = calcular_grafico_recepcion_contacto(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
 
-    return {
+    resultado = {
         "grafico_edades": grafico_edades,
         "grafico_circuitos": grafico_circuitos,
         "grafico_estado_contacto": grafico_estado_contacto,
         "grafico_recepcion_contacto": grafico_recepcion_contacto
     }
+    guardar_en_cache(cache_key, resultado)
+    return resultado
 
 
 @app.get("/estadisticas_comuna")
@@ -1244,6 +1304,11 @@ def estadisticas_comuna_get(
     usuario: dict = Depends(acceso_comuna)
 ):
     permiso_comuna = int(usuario.get("permiso_comuna", -1))
+    cache_key = ("estadisticas_comuna", permiso_comuna, basica_id)
+    cached = obtener_de_cache(cache_key)
+    if cached is not None:
+        return cached
+
     lista_circuitos = []
     usuario_filtro_id = None
     basica_filtro_id = None
@@ -1279,7 +1344,7 @@ def estadisticas_comuna_get(
         permiso_comuna, db, lista_circuitos, usuario_filtro_id, basica_filtro_id
     )
 
-    return {
+    resultado = {
         "grafico_circuitos": grafico_circuitos,
         "grafico_edades": grafico_edades,
         "grafico_estado_contacto": grafico_estado_contacto,
@@ -1287,6 +1352,8 @@ def estadisticas_comuna_get(
         "grafico_tabla_cruzada": grafico_tabla_cruzada,
         "grafico_referencia_politica": grafico_referencia_politica
     }
+    guardar_en_cache(cache_key, resultado)
+    return resultado
 
 
 @app.get("/estadisticas_admin")
@@ -1298,6 +1365,10 @@ def estadisticas_admin_get(
 ):
     comuna_filtro = int(comuna) if (comuna is not None and int(comuna) > 0) else 0
     agrupar_modo = "basica" if (comuna_filtro > 0 and agrupar_ranking == "basica") else "circuito"
+    cache_key = ("estadisticas_admin", comuna_filtro, agrupar_modo)
+    cached = obtener_de_cache(cache_key)
+    if cached is not None:
+        return cached
 
     # 1. Gráfico de ranking por comunas (o por circuitos / básicas si comuna_filtro > 0)
     grafico_ranking_comuna = calcular_ranking_comuna(db, comuna_filtro, agrupar_modo)
@@ -1317,7 +1388,7 @@ def estadisticas_admin_get(
     # 6. Gráfico ranking afines
     grafico_ranking_afines = calcular_ranking_afines(db, comuna_filtro)
 
-    return {
+    resultado = {
         "grafico_ranking_comuna": grafico_ranking_comuna,
         "grafico_cantidad_afiliados": grafico_cantidad_afiliados,
         "grafico_edades": grafico_edades,
@@ -1325,6 +1396,8 @@ def estadisticas_admin_get(
         "grafico_referencia_politica": grafico_referencia_politica,
         "grafico_ranking_afines": grafico_ranking_afines
     }
+    guardar_en_cache(cache_key, resultado)
+    return resultado
 
 
 @app.get("/basicas_circuitos")
@@ -1372,6 +1445,7 @@ def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db), 
         db.add_all(nuevos_circuitos)
         
     db.commit()
+    invalidar_cache_estadisticas()
     return {"status": "ok", "message": "Circuitos actualizados"}
 
 @app.get("/consulta")
@@ -1449,6 +1523,7 @@ def consulta_post(request: MarcarMilitanteRequest, db: Session = Depends(get_db)
     
     try:
         db.commit()
+        invalidar_cache_estadisticas()
         return {"ok": True, "mensaje": mensaje}
     except Exception as e:
         db.rollback()

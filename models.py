@@ -143,8 +143,11 @@ def asegurar_columnas_afiliados(engine):
     indices_sql = [
         "CREATE INDEX IF NOT EXISTS ix_afiliados_comuna ON afiliados (comuna)",
         "CREATE INDEX IF NOT EXISTS ix_afiliados_activo ON afiliados (activo)",
+        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_comuna_circuito ON afiliados (activo, comuna, circuito)",
+        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_org ON afiliados (activo, organizacion)",
         "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_id ON seguimientos (afiliado_id)",
         "CREATE INDEX IF NOT EXISTS ix_seguimientos_usuario_id ON seguimientos (usuario_id)",
+        "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_resultado ON seguimientos (afiliado_id, resultado_contacto)",
         "CREATE INDEX IF NOT EXISTS ix_militantes_afiliado_id ON militantes (afiliado_id)",
         "CREATE INDEX IF NOT EXISTS ix_militantes_basica_id ON militantes (basica_id)",
     ]

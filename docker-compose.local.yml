@@ -1,7 +1,8 @@
 # Override para desarrollo LOCAL:
-# Uso: docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+# Uso: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build web
 services:
   web:
+    security_opt: !reset []
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

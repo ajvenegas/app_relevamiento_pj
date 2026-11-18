@@ -6,7 +6,9 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import FastAPI, APIRouter, Request, Depends, HTTPException, status
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response, RedirectResponse, FileResponse, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
 import io
+import json
 import pandas as pd
 from passlib.context import CryptContext
 from sqlalchemy import func, case, distinct, cast, String, and_
@@ -165,6 +167,7 @@ app = FastAPI(
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 # ==================================== HELPERS ====================================
@@ -1050,42 +1053,146 @@ async def logout_post(response: Response):
     return {"mensaje": "Logout exitoso."}
 
 
-@app.get("/afiliados", response_model=List[AfiliadoResponse])
+@app.get("/afiliados")
 def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
-    if not usuario: 
+    if not usuario:
         return RedirectResponse(url="/login")
-        
-    cons_db = db.query(models.Afiliado)
+
     usuario_db = db.query(models.User).filter(models.User.usuario == usuario["sub"]).first()
+    if not usuario_db:
+        raise HTTPException(status_code=401, detail="Usuario no encontrado")
 
-    # Filtro de carga (quién ve qué seguimientos)   
+    cache_key = (
+        "afiliados",
+        int(usuario_db.permiso_comuna),
+        bool(usuario_db.es_basica),
+        usuario_db.id if usuario_db.es_basica else None,
+    )
+    cached_json = obtener_de_cache(cache_key)
+    if cached_json is not None:
+        return Response(content=cached_json, media_type="application/json")
+
+    lista_circuitos = []
+    if usuario_db.permiso_comuna != 0 and usuario_db.es_basica:
+        lista_circuitos = [int(c.circuito) for c in usuario_db.permiso_circuitos if str(c.circuito).isdigit()]
+
+    # 1. Traer seguimientos como tuplas (mucho más rápido que hidratar objetos ORM)
+    q_seg = db.query(
+        models.Seguimiento.id,
+        models.Seguimiento.afiliado_id,
+        models.Seguimiento.usuario_id,
+        models.Seguimiento.fecha,
+        models.Seguimiento.ultimo_contacto,
+        models.Seguimiento.quien_cargo,
+        models.Seguimiento.resultado_contacto,
+        models.Seguimiento.estado_carnet,
+        models.Seguimiento.organizacion,
+        models.Seguimiento.vinculo,
+        models.Seguimiento.referencia_gremial,
+        models.Seguimiento.quien_atendio,
+        models.Seguimiento.certificador_afiliacion,
+        models.Seguimiento.requiere_seguimiento,
+        models.Seguimiento.telefono,
+        models.Seguimiento.telefono_alt,
+        models.Seguimiento.mail,
+        models.Seguimiento.observaciones,
+    )
     if usuario_db.es_basica:
-        cons_db = cons_db.options(
-            selectinload(models.Afiliado.seguimientos),
-            with_loader_criteria(
-                models.Seguimiento, 
-                models.Seguimiento.usuario_id == usuario_db.id
-            )
-
+        q_seg = q_seg.filter(models.Seguimiento.usuario_id == usuario_db.id)
+    elif usuario_db.permiso_comuna != 0:
+        q_seg = q_seg.join(models.Afiliado, models.Afiliado.id == models.Seguimiento.afiliado_id).filter(
+            models.Afiliado.comuna == int(usuario_db.permiso_comuna)
         )
-    else:
-        cons_db = cons_db.options(selectinload(models.Afiliado.seguimientos))
 
-    # Filtros sobre qué AFILIADOS puede ver
+    segs_por_afiliado = {}
+    for s in q_seg.order_by(models.Seguimiento.id.asc()).all():
+        fecha_val = s[3].strftime("%Y-%m-%d") if hasattr(s[3], "strftime") else s[3]
+        af_id = s[1]
+        segs_por_afiliado.setdefault(af_id, []).append({
+            "id": s[0],
+            "afiliado_id": af_id,
+            "usuario_id": s[2],
+            "fecha": fecha_val,
+            "ultimo_contacto": s[4],
+            "quien_cargo": s[5],
+            "resultado_contacto": s[6],
+            "estado_carnet": s[7],
+            "organizacion": s[8],
+            "vinculo": s[9],
+            "referencia_gremial": s[10],
+            "quien_atendio": s[11],
+            "certificador_afiliacion": s[12],
+            "requiere_seguimiento": s[13],
+            "telefono": s[14],
+            "telefono_alt": s[15],
+            "mail": s[16],
+            "observaciones": s[17],
+        })
+
+    # 2. Traer afiliados como tuplas
+    q_af = db.query(
+        models.Afiliado.id,
+        models.Afiliado.dni,
+        models.Afiliado.tipo_documento,
+        models.Afiliado.apellido,
+        models.Afiliado.nombre,
+        models.Afiliado.genero,
+        models.Afiliado.fecha_nacimiento,
+        models.Afiliado.fecha_afiliacion,
+        models.Afiliado.profesion,
+        models.Afiliado.novedad,
+        models.Afiliado.activo,
+        models.Afiliado.comuna,
+        models.Afiliado.barrio,
+        models.Afiliado.circuito,
+        models.Afiliado.domicilio,
+        models.Afiliado.piso_dpto,
+        models.Afiliado.cp,
+        models.Afiliado.telefono,
+        models.Afiliado.telefono_alternativo,
+        models.Afiliado.mail,
+        models.Afiliado.organizacion,
+        models.Afiliado.referencia_gremial,
+        models.Afiliado.grupo,
+    )
     if usuario_db.permiso_comuna != 0:
-        # Aseguramos que la comuna se compare como entero
-        cons_db = cons_db.filter(models.Afiliado.comuna == int(usuario_db.permiso_comuna))
-        
-        if usuario_db.es_basica:
-            # Forzamos la conversión a enteros (ignorando valores corruptos)
-            lista_circuitos = [int(c.circuito) for c in usuario_db.permiso_circuitos if str(c.circuito).isdigit()]
-            
-            if len(lista_circuitos) > 0:
-                cons_db = cons_db.filter(models.Afiliado.circuito.in_(lista_circuitos))
+        q_af = q_af.filter(models.Afiliado.comuna == int(usuario_db.permiso_comuna))
+        if usuario_db.es_basica and len(lista_circuitos) > 0:
+            q_af = q_af.filter(models.Afiliado.circuito.in_(lista_circuitos))
 
-    afiliados_db = cons_db.all()
+    resultado = [
+        {
+            "id": r[0],
+            "dni": r[1],
+            "tipo_documento": r[2],
+            "apellido": r[3],
+            "nombre": r[4],
+            "genero": r[5],
+            "fecha_nacimiento": r[6],
+            "fecha_afiliacion": r[7],
+            "profesion": r[8],
+            "novedad": r[9],
+            "activo": r[10],
+            "comuna": r[11],
+            "barrio": r[12],
+            "circuito": r[13],
+            "domicilio": r[14],
+            "piso_dpto": r[15],
+            "cp": r[16],
+            "telefono": r[17],
+            "telefono_alternativo": r[18],
+            "mail": r[19],
+            "organizacion": r[20],
+            "referencia_gremial": r[21],
+            "grupo": r[22],
+            "seguimientos": segs_por_afiliado.get(r[0], []),
+        }
+        for r in q_af.all()
+    ]
 
-    return afiliados_db
+    json_bytes = json.dumps(resultado, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    guardar_en_cache(cache_key, json_bytes)
+    return Response(content=json_bytes, media_type="application/json")
 
 
 @app.get("/me")

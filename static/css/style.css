@@ -962,7 +962,7 @@ tbody tr.row-inactiva td:first-child {
 
     /* LAYOUT */
     .two-col, .three-col { grid-template-columns: 1fr; }
-    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .stats-grid { grid-template-columns: 1fr; }
     .hero-title { font-size: 1.4rem; }
     .hero { padding: 16px; }
     .app-page { padding: 10px; }
@@ -977,9 +977,9 @@ tbody tr.row-inactiva td:first-child {
     }
     .filter-input { min-width: unset; width: 100%; }
 
-    /* TABLA PADRÓN — en móvil se convierte en tarjetas */
+    /* TABLA PADRÓN / ASIGNAR — scroll horizontal sin pisar columnas */
     .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    table { font-size: 0.78rem; table-layout: fixed;}
+    table { font-size: 0.78rem; width: 100%; table-layout: auto; }
     table th, table td { padding: 6px 8px; white-space: nowrap; }
 
     /* MODAL — ocupa toda la pantalla en móvil */
@@ -1004,6 +1004,16 @@ tbody tr.row-inactiva td:first-child {
 
     /* CHARTS */
     .charts-grid { grid-template-columns: 1fr; }
+    .charts-row {
+        flex-direction: column;
+        gap: 16px;
+    }
+    .chart-filter-dropdown {
+        left: 0;
+        right: auto;
+        min-width: 220px;
+        max-width: calc(100vw - 24px);
+    }
     .grafico-card, .charts-row .grafico-card {
         min-width: 0 !important;
         width: 100%;

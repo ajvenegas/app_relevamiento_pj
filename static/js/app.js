@@ -41,7 +41,12 @@ function showPage(name) {
 
 function updateBottomNav(name) {
     document.querySelectorAll('.bottomnav-btn').forEach(b => b.classList.remove('active'));
-    const btn = document.getElementById('bn' + name.charAt(0).toUpperCase() + name.slice(1));
+    const idMap = {
+        'asignar-circuitos': 'bnAsignarCircuito',
+        'asignar-circuito': 'bnAsignarCircuito',
+    };
+    const btnId = idMap[name] || ('bn' + name.charAt(0).toUpperCase() + name.slice(1));
+    const btn = document.getElementById(btnId);
     if (btn) btn.classList.add('active');
 }
 

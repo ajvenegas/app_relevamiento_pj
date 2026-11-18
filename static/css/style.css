@@ -30,6 +30,7 @@
 
 html {
     scroll-behavior: smooth;
+    overflow-x: hidden;
 }
 
 body {
@@ -37,6 +38,8 @@ body {
     background: var(--gray-50);
     color: var(--gray-900);
     min-height: 100vh;
+    overflow-x: hidden;
+    width: 100%;
 }
 
 /* NAV */
@@ -1001,6 +1004,19 @@ tbody tr.row-inactiva td:first-child {
 
     /* CHARTS */
     .charts-grid { grid-template-columns: 1fr; }
+    .grafico-card, .charts-row .grafico-card {
+        min-width: 0 !important;
+        width: 100%;
+        padding: 14px;
+    }
+    .grafico-header {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .chart-card, .chart-card-full, .chart-container, .chart-container-tall, .grafico-container {
+        min-width: 0;
+        max-width: 100%;
+    }
 
     /* BOTONES DE PAGINACIÓN */
     .padron-controls {
@@ -1031,15 +1047,16 @@ tbody tr.row-inactiva td:first-child {
     }
     .bottomnav-btn {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 8px 4px;
+    padding: 6px 2px;
     border: none;
     background: none;
     cursor: pointer;
-    font-size: 0.65rem;
+    font-size: 0.62rem;
     color: var(--gray-500);
     gap: 3px;
     font-family: 'Barlow', sans-serif;

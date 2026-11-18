@@ -1502,3 +1502,29 @@ tbody tr.row-inactiva td:first-child {
     }
 }
 
+@media (max-width: 768px) {
+    .charts-row {
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .grafico-card,
+    .charts-row .grafico-card {
+        width: 100%;
+        min-width: 0;
+        flex: none;
+        padding: 14px;
+    }
+
+    .grafico-container {
+        width: 100%;
+        max-width: 100%;
+        overflow: hidden;
+    }
+
+    .grafico-kpis {
+        flex-direction: column;
+        gap: 10px;
+    }
+}
+

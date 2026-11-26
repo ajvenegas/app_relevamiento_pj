@@ -12,3 +12,4 @@ seguimientos/*
 *.xlsx
 !UB LC.xlsx
 parser_credenciales.ipynb
+img_tmp/*

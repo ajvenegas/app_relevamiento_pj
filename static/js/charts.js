@@ -673,6 +673,7 @@ function dibujarGraficoEdades(data) {
         },
         options: {
             responsive: true,
+            maintainAspectRatio: window.innerWidth > 768,
             scales: {
                 x: { stacked: true },
                 y: { stacked: true }

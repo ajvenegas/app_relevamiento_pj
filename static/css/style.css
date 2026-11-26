@@ -1275,7 +1275,20 @@ tbody tr.row-inactiva td:first-child {
 .tabs-buttons {
     display: flex;
     gap: 20px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+    scrollbar-width: none;
+}
+
+.tabs-buttons::-webkit-scrollbar {
+    display: none;
+}
+
+.tabs-buttons .tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .chart-filter-wrapper {

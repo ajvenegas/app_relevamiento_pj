@@ -468,7 +468,8 @@ def estandarizar_seguimiento(
         or any(p in todo_norm for p in (
             "LLEVAR CARNET", "DARLE CARNET", "ENTREGARLE EL CARNET", "ENTREGAR CARNET",
             "VOLVER CON CREDENCIAL", "VOLVER POR LA CREDENCIAL", "PEDIR CREDENCIAL",
-            "QUIERE EL CARNET", "CARNET LO PIDIO", "RECIBIR EL CARNET"
+            "QUIERE EL CARNET", "CARNET LO PIDIO", "RECIBIR EL CARNET",
+            "CARNET PENDIENTE DE ENTREGA", "SOLICITUD CARNET"
         ))
     ):
         estado_carnet = CARNET_SOLICITO
@@ -607,9 +608,9 @@ def estandarizar_seguimiento(
     # 5. Certificador de afiliación
     cert_norm = norm_ascii(certificador_raw)
     certificador = None
-    if cert_norm == "UC" or "CERTIFICADOR UC" in norm_ascii(org_s):
+    if cert_norm == "UC" or "CERTIFICADOR UC" in norm_ascii(org_s) or "CERTIFICADOR UC" in todo_norm:
         certificador = "UC"
-    elif cert_norm == "NEP" or "CERTIFICADOR NEP" in norm_ascii(org_s) or "NEP ALIADOS" in norm_ascii(punt_s):
+    elif cert_norm == "NEP" or "CERTIFICADOR NEP" in norm_ascii(org_s) or "CERTIFICADOR NEP" in todo_norm or "NEP ALIADOS" in norm_ascii(punt_s):
         certificador = "NEP"
     elif afiliado and afiliado.grupo:
         g_up = afiliado.grupo.strip().upper()
@@ -643,7 +644,15 @@ def estandarizar_seguimiento(
         ))
     ) and not contra_lc:
         organizacion = "La Cámpora"
-    elif org_n in ("NEP", "NEP ALIADO") or "VOTA NEP" in todo_norm or "REFERENCIA CON EL NEP" in todo_norm or norm_ascii(obs_c) == "NEP" or norm_ascii(obs_e) == "NEP":
+    elif (
+        org_n in ("NEP", "NEP ALIADO")
+        or "VOTA NEP" in todo_norm
+        or "REFERENCIA CON EL NEP" in todo_norm
+        or "SOLICITUD CARNET NEP" in todo_norm
+        or ("PUNTEAD" in todo_norm and "NEP" in todo_norm)
+        or norm_ascii(obs_c) == "NEP"
+        or norm_ascii(obs_e) == "NEP"
+    ):
         organizacion = "NEP"
     elif "PXC" in org_n or "PXC" in todo_norm:
         organizacion = "PxC"
@@ -665,7 +674,8 @@ def estandarizar_seguimiento(
         or any(w in todo_norm for w in (
             "AMA A CRISTINA", "AMA A CFK", "QUIERE A CRISTINA", "QUIERE A CFK",
             "BANCA A CRISTINA", "BANCA A CFK", "BANCA CFK", "VOTA A CRISTINA", "VOTA CFK",
-            "CRISTINISTA", "KIRCHNERISTA", "KIRCHNERSITA", "NOS VOTA", "LO VOTARIA A MARIANO"
+            "CRISTINISTA", "KIRCHNERISTA", "KIRCHNERSITA", "NOS VOTA", "LO VOTARIA A MARIANO",
+            "CFK MK", "OJO HOY AK", "CFK PERO"
         ))
     ):
         organizacion = "Kirchnerismo no Organizado"
@@ -684,7 +694,7 @@ def estandarizar_seguimiento(
             "MILITANTE ACTIVO", "MILITANTE ACTIVA", "MILITANTE LC", "MILITA EN LC",
             "MILITANTE DE CASA GATICA", "MILITANTE DEL LIMONERO", "MILITANTE ORGANICO",
             "ES MILITANTE DE LA CAMPORA", "COMPANERA MILITANTE", "MILITANTE DEL PM",
-            "MILITA CJ"
+            "MILITA CJ", "MILITA EN LA UNQ"
         )) and not es_ex_lc
     ) or (org_n == "LC PROPIO" and "MILITANTE" in norm_ascii(obs_c)):
         vinculo = "Militante activo"
@@ -835,7 +845,7 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
         "UB MARIA REMEDIOS DEL VALLE": ("maria_remedios", "UB María Remedios del Valle"),
         "UB ESPACIO CHACABUCO": ("espacio_chacabuco", "UB Espacio Chacabuco"),
     }
-    wb, f = abrir_wb("comuna  1/Comuna 1.xlsx")
+    wb, f = abrir_wb("comuna  1/Comuna 1 nuevo.xlsx")
     ws = wb["Respuestas de formulario 1"]
     for r_i, row in iter_filas(ws, min_row=2, max_col=28):
         if not any(row[:12]):
@@ -1126,6 +1136,50 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
     wb_s3.close()
     f_s3.close()
 
+    # Stage 4 C5 (Noviembre 2026: padron_relevamiento comuna 5.xlsx)
+    wb_s4, f_s4 = abrir_wb("Comuna 5/padron_relevamiento comuna 5.xlsx")
+    ws_s4 = wb_s4["Padrón"]
+    for r_i, row in iter_filas(ws_s4, min_row=2, max_col=19):
+        if not any(row[10:19]):
+            continue
+        af = buscador.buscar(5, dni_raw=row[5], apellido=row[3], nombre=row[4], domicilio=row[9], circuito=row[2])
+        if not af:
+            omitidos.append(("C5 padron_relevamiento", r_i, f"{row[3]} {row[4]}", row[5]))
+            continue
+        qc_raw = limpiar_str(row[17])
+        qc_n = norm_ascii(qc_raw)
+        if "DANDYS" in qc_n:
+            uname, qc = "casa_cultural_los_dandys_de_boedo", qc_raw or "Los Dandys de Boedo"
+        elif "LEALES" in qc_n:
+            uname, qc = "leales_de_corazon", qc_raw or "UB Leales de Corazón"
+        elif "CFK" in qc_n:
+            uname, qc = "cfk", qc_raw or "UB CFK"
+        elif "GATICA" in qc_n and "LIMO" not in qc_n:
+            uname, qc = "casa_gatica", qc_raw or "Casa Gática"
+        elif "LIMO" in qc_n:
+            uname, qc = "centro_cultural_limonero", qc_raw or "CC Limonero"
+        elif "MERELLO" in qc_n:
+            uname, qc = "tita_merello", qc_raw or "UB Tita Merello"
+        else:
+            uname, qc = c5_ub_por_dni.get(limpiar_dni(af.dni), ub_por_circuito_c5(af.circuito))
+            if qc_raw:
+                qc = qc_raw
+
+        dt = parsear_fecha_segura(row[15], datetime(2026, 11, 16))
+        tel_comb = " / ".join(filter(None, [limpiar_str(row[10]), limpiar_str(row[11])]))
+        registros.append(estandarizar_seguimiento(
+            af, uname, uid(uname), dt, 4.0,
+            quien_cargo_raw=qc,
+            resultado_directo=limpiar_str(row[16]),
+            carnet_quiere_raw=row[14],
+            org_raw=row[13],
+            tel_raw=tel_comb,
+            mail_raw=row[12],
+            obs_extra_raw=row[18],
+        ))
+    wb_s4.close()
+    f_s4.close()
+
     # --------------------------------------------------------------------------
     # COMUNA 6
     # --------------------------------------------------------------------------
@@ -1157,10 +1211,12 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
         u_n = norm_ascii(ub_col)
         e_l = limpiar_str(email_col).lower()
         o_n = norm_ascii(obs_txt)
-        if "GLORIOSA" in u_n or "HLORIOSA" in u_n or e_l in ("andradejuli15@gmail.com", "dariotankemaceiras@gmail.com"):
+        if any(w in u_n for w in ("GLORIOSA", "HLORIOSA", "GLORKOSA", "GLORISA")) or e_l in ("andradejuli15@gmail.com", "dariotankemaceiras@gmail.com"):
             return "la_gloriosa_jp", limpiar_str(email_col) or "UB La Gloriosa JP"
         if "EVA DUARTE" in u_n or e_l == "palomadiciervo@gmail.com":
             return "eva_duarte", limpiar_str(email_col) or "UB Eva Duarte"
+        if "NOMEOLVIDES" in u_n or e_l == "xicarortiz@gmail.com":
+            return "nomeolvides", limpiar_str(email_col) or "UB Nomeolvides"
         if "VALLESE" in o_n:
             return "felipe_vallese", "UB Felipe Vallese"
         return "comuna7", limpiar_str(email_col) or "comuna7"
@@ -1195,6 +1251,7 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
     for fn_c7, min_r, s_rank, def_dt in [
         ("Comuna 7/C7 Formulario de Contacto a Afiliados – PJ CABA (respuestas) 2da carga.xlsx", 1, 2.0, datetime(2026, 6, 20)),
         ("Comuna 7/C7 Formulario de Contacto a Afiliados – PJ CABA (respuestas) 3er carga.xlsx", 2, 3.0, datetime(2026, 7, 6)),
+        ("Comuna 7/C7 Formulario de Contacto a Afiliados – PJ CABA (respuestas).xlsx", 2, 4.0, datetime(2026, 11, 26)),
     ]:
         wb, f = abrir_wb(fn_c7)
         ws = wb.worksheets[0]
@@ -1537,37 +1594,41 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
     # --------------------------------------------------------------------------
     # COMUNA 13
     # --------------------------------------------------------------------------
-    wb, f = abrir_wb("Comuna 13/Comuna 13  Formulario de Contacto a Afiliados – PJ CABA (Respuestas).xlsx")
-    ws = wb.worksheets[0]
-    for r_i, row in iter_filas(ws, min_row=2, max_col=26):
-        if not any(row[:12]):
-            continue
-        af = buscador.buscar(13, dni_raw=row[2], nombre_completo=row[1], domicilio=row[4], circuito=row[21])
-        if not af:
-            omitidos.append(("C13", r_i, row[1], row[2]))
-            continue
-        cargado_por = limpiar_str(row[22])
-        cp_n = norm_ascii(cargado_por)
-        if "NESTOR SIEMPRE" in cp_n:
-            uname = "nestor_siempre"
-        elif "MANUELA SAENZ" in cp_n:
-            uname = "manuela_saenz"
-        elif "GRITO DE CORAZON" in cp_n:
-            uname = "un_grito_de_corazon"
-        else:
-            uname = "comuna13"
-        dt = parsear_fecha_segura(row[0], datetime(2026, 7, 17))
-        notas = armar_notas_formulario(row[13], row[14], row[15], row[16], row[17], row[18], row[19])
-        registros.append(estandarizar_seguimiento(
-            af, uname, uid(uname), dt, 1.0,
-            quien_cargo_raw=cargado_por or uname, se_logro_raw=row[7], recepcion_raw=row[8],
-            obs_contacto_raw=row[9], motivo_no_raw=row[10],
-            carnet_tiene_raw=row[11], carnet_quiere_raw=row[12],
-            tel_raw=row[5], mail_raw=row[6], obs_extra_raw=row[20],
-            notas_adicionales=notas,
-        ))
-    wb.close()
-    f.close()
+    for fn_c13, s_rank_c13, def_dt_c13 in [
+        ("Comuna 13/Comuna 13  Formulario de Contacto a Afiliados – PJ CABA (Respuestas).xlsx", 1.0, datetime(2026, 7, 17)),
+        ("Comuna 13/Comuna 13 Formulario de Contacto a Afiliados – PJ CABA (Respuestas) 11-2026.xlsx", 2.0, datetime(2026, 11, 26)),
+    ]:
+        wb, f = abrir_wb(fn_c13)
+        ws = wb.worksheets[0]
+        for r_i, row in iter_filas(ws, min_row=2, max_col=26):
+            if not any(row[:12]):
+                continue
+            af = buscador.buscar(13, dni_raw=row[2], nombre_completo=row[1], domicilio=row[4], circuito=row[21])
+            if not af:
+                omitidos.append(("C13", r_i, row[1], row[2]))
+                continue
+            cargado_por = limpiar_str(row[23]) or limpiar_str(row[22])
+            cp_n = norm_ascii(cargado_por)
+            if "NESTOR SIEMPRE" in cp_n:
+                uname = "nestor_siempre"
+            elif "MANUELA SAENZ" in cp_n:
+                uname = "manuela_saenz"
+            elif "GRITO DE CORAZON" in cp_n:
+                uname = "un_grito_de_corazon"
+            else:
+                uname = "comuna13"
+            dt = parsear_fecha_segura(row[0], def_dt_c13)
+            notas = armar_notas_formulario(row[13], row[14], row[15], row[16], row[17], row[18], row[19])
+            registros.append(estandarizar_seguimiento(
+                af, uname, uid(uname), dt, s_rank_c13,
+                quien_cargo_raw=cargado_por or uname, se_logro_raw=row[7], recepcion_raw=row[8],
+                obs_contacto_raw=row[9], motivo_no_raw=row[10],
+                carnet_tiene_raw=row[11], carnet_quiere_raw=row[12],
+                tel_raw=row[5], mail_raw=row[6], obs_extra_raw=row[20],
+                notas_adicionales=notas,
+            ))
+        wb.close()
+        f.close()
 
     # --------------------------------------------------------------------------
     # COMUNA 14

@@ -11,3 +11,4 @@ data/*
 seguimientos/*
 *.xlsx
 !UB LC.xlsx
+parser_credenciales.ipynb

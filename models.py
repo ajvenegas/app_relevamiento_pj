@@ -31,7 +31,7 @@ class Afiliado(Base):
     __tablename__ = "afiliados"
 
     id = Column(Integer, primary_key=True, index=True)
-    dni = Column(String, unique=True, index=True, nullable=False)
+    dni = Column(String, index=True, nullable=False)
     tipo_documento = Column(String, nullable=False)
     apellido = Column(String, nullable=False)
     nombre = Column(String, nullable=False)

@@ -342,6 +342,35 @@ async function renderInicio() {
     }
 }
 
+function poblarOrganizacionesGraficosAdmin(orgs) {
+    const sel = document.getElementById('filtAdminGrafOrg');
+    if (!sel || !Array.isArray(orgs)) return;
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">Todas</option><option value="sin_organizacion">Sin organización</option>';
+    orgs.forEach(org => {
+        const o = document.createElement('option');
+        o.value = org;
+        o.textContent = org;
+        sel.appendChild(o);
+    });
+    if (prev && [...sel.options].some(o => o.value === prev)) {
+        sel.value = prev;
+    }
+}
+
+function aplicarFiltrosGraficosAdmin() {
+    dibujarGraficosAdmin();
+}
+
+function limpiarFiltrosGraficosAdmin() {
+    const ids = ['filtAdminGrafGenero', 'filtAdminGrafEdad', 'filtAdminGrafContacto', 'filtAdminGrafOrg'];
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    dibujarGraficosAdmin();
+}
+
 async function dibujarGraficosAdmin(){
     try {
         const params = new URLSearchParams();
@@ -351,6 +380,16 @@ async function dibujarGraficosAdmin(){
                 params.set('agrupar_ranking', 'basica');
             }
         }
+        const genero = document.getElementById('filtAdminGrafGenero')?.value || '';
+        const grupoEtario = document.getElementById('filtAdminGrafEdad')?.value || '';
+        const tipoContacto = document.getElementById('filtAdminGrafContacto')?.value || '';
+        const organizacion = document.getElementById('filtAdminGrafOrg')?.value || '';
+
+        if (genero) params.set('genero', genero);
+        if (grupoEtario) params.set('grupo_etario', grupoEtario);
+        if (tipoContacto) params.set('tipo_contacto', tipoContacto);
+        if (organizacion) params.set('organizacion', organizacion);
+
         const url = params.toString()
             ? `/estadisticas_admin?${params.toString()}`
             : '/estadisticas_admin';
@@ -361,6 +400,7 @@ async function dibujarGraficosAdmin(){
         });
         if (stats_res.ok){
             const stats_data = await stats_res.json();
+            poblarOrganizacionesGraficosAdmin(stats_data.organizaciones_disponibles);
             dibujarGraficoRankingComunas(stats_data.grafico_ranking_comuna);
             dibujarGraficoAfiliadosComuna(stats_data.grafico_cantidad_afiliados);
             dibujarGraficoEdades(stats_data.grafico_edades);
@@ -883,6 +923,8 @@ function dibujarGraficoReferencia(data) {
 
     // Colores para las organizaciones políticas
     const colores = {
+        "La Cámpora + Aliados": "#4ba3d7",
+        "NEP + Aliados": "#4a9c67",
         "La Cámpora - Adherente": "#a9d1e5", 
         "La Cámpora": "#4ba3d7",
         "NEP": "#4a9c67",
@@ -1034,7 +1076,8 @@ async function dibujarGraficoAfiliadosComuna(data) {
     if (!canvas) return;
     if(chartAfiliadosComuna) chartAfiliadosComuna.destroy();
     const etiquetas = data.map(d => d.comuna);
-    const valores = data.map(d => d.total);
+    const mujeres = data.map(d => d.mujeres ?? 0);
+    const varones = data.map(d => d.varones ?? 0);
     const ejeTexto = window.filtroComunaAdmin ? 'Circuito' : 'Comuna';
 
     const ctx = canvas.getContext('2d');
@@ -1042,22 +1085,36 @@ async function dibujarGraficoAfiliadosComuna(data) {
         type: 'bar',
         data: {
             labels: etiquetas,
-            datasets: [{
-                label: 'Total de Afiliados',
-                data: valores,
-                backgroundColor: '#2F6E65', // Color esmeralda oscuro de tu imagen
-                barThickness: 24, // Controla el ancho de la columna
-                borderRadius: 2
-            }]
+            datasets: [
+                {
+                    label: 'Mujeres',
+                    data: mujeres,
+                    backgroundColor: '#388e3c',
+                    barThickness: 24,
+                    borderRadius: 2
+                },
+                {
+                    label: 'Varones',
+                    data: varones,
+                    backgroundColor: '#7e57c2',
+                    barThickness: 24,
+                    borderRadius: 2
+                }
+            ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-                legend: { display: false } // Ocultamos la leyenda
+                legend: {
+                    display: true,
+                    position: 'top',
+                    align: 'end'
+                }
             },
             scales: {
                 x: {
+                    stacked: true,
                     title: {
                         display: true,
                         text: ejeTexto // Etiqueta inferior
@@ -1065,6 +1122,7 @@ async function dibujarGraficoAfiliadosComuna(data) {
                     grid: { display: false } // Eje X limpio sin líneas verticales
                 },
                 y: {
+                    stacked: true,
                     beginAtZero: true,
                     grid: { borderDash: [4, 4] } // Líneas horizontales punteadas
                 }

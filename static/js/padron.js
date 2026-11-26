@@ -25,6 +25,19 @@ function initPadronFilters() {
         organizaciones.forEach(org => { const o = document.createElement('option'); o.value = org; o.textContent = org; orgEl.appendChild(o); });
     }
 
+    const anios = [...new Set(
+        PADRON.map(a => {
+            const m = (a.afiliacion || '').match(/(\d{4})$/);
+            return m ? m[1] : null;
+        }).filter(Boolean)
+    )].sort((a, b) => Number(b) - Number(a));
+
+    const anioEl = document.getElementById('filtAnioAfiliacion');
+    if (anioEl) {
+        anioEl.innerHTML = '<option value="">Todos los años</option>';
+        anios.forEach(anio => { const o = document.createElement('option'); o.value = anio; o.textContent = anio; anioEl.appendChild(o); });
+    }
+
     // Agregar organizaciones extra del padrón al selector del modal de seguimiento
     const mOrgSelect = document.getElementById('mOrganizacion');
     if (mOrgSelect) {
@@ -71,6 +84,34 @@ function initPadronFilters() {
         }
     }
 
+    actualizarBadgeFiltros();
+}
+
+function abrirModalFiltros() {
+    const modal = document.getElementById('modalFiltros');
+    if (modal) modal.classList.add('open');
+}
+
+function cerrarModalFiltros() {
+    const modal = document.getElementById('modalFiltros');
+    if (modal) modal.classList.remove('open');
+}
+
+function actualizarBadgeFiltros() {
+    const ids = ['filtOrganizacion', 'filtBarrio', 'filtCircuito', 'filtContacto', 'filtAnioAfiliacion'];
+    const activos = ids.reduce((acc, id) => {
+        const el = document.getElementById(id);
+        return acc + (el && el.value ? 1 : 0);
+    }, 0);
+    const badge = document.getElementById('filtrosActivosBadge');
+    if (badge) {
+        if (activos > 0) {
+            badge.textContent = activos;
+            badge.style.display = 'inline-block';
+        } else {
+            badge.style.display = 'none';
+        }
+    }
 }
 
 function filterPadron() {
@@ -80,6 +121,8 @@ function filterPadron() {
     const contacto = document.getElementById('filtContacto').value;
     const orgEl = document.getElementById('filtOrganizacion');
     const organizacion = orgEl ? orgEl.value : '';
+    const anioEl = document.getElementById('filtAnioAfiliacion');
+    const anioAfiliacion = anioEl ? anioEl.value : '';
 
 
     filteredPadron = PADRON.filter(a => {
@@ -93,12 +136,17 @@ function filterPadron() {
         const aOrg = a.organizacion || a.Organizacion || '';
         if (aOrg !== organizacion) return false;
     }
+    if (anioAfiliacion) {
+        const matchAnio = (a.afiliacion || '').match(/(\d{4})$/);
+        if (!matchAnio || matchAnio[1] !== anioAfiliacion) return false;
+    }
     if (contacto === 'sin_contacto' && a.seguimientos.length > 0) return false;
     if (contacto && contacto !== 'sin_contacto') {
         if (!a.seguimientos.some(s => (s.resultado_contacto || s.tipo) === contacto)) return false;
     }
     return true;
     });
+    actualizarBadgeFiltros();
     currentPage = 1;
     renderPadron();
 }
@@ -110,7 +158,10 @@ function clearFilters() {
     document.getElementById('filtContacto').value = '';
     const orgEl = document.getElementById('filtOrganizacion');
     if (orgEl) orgEl.value = '';
+    const anioEl = document.getElementById('filtAnioAfiliacion');
+    if (anioEl) anioEl.value = '';
 
+    actualizarBadgeFiltros();
     filteredPadron = [...PADRON];
     currentPage = 1;
     renderPadron();
@@ -391,6 +442,7 @@ async function guardarSeguimientoModal() {
 
     const payload = {
         dni: dni,
+        afiliado_id: selectedAfiliadoId,
         seguimiento: {
             fecha: new Date().toLocaleDateString('es-AR', {day: '2-digit', month: '2-digit', year: 'numeric'}), 
             quien_cargo: quienCargo,
@@ -418,7 +470,7 @@ async function guardarSeguimientoModal() {
         
         if (res.ok) {
             // Buscamos al afiliado en la memoria local
-            const afiliado = PADRON.find(x => x.dni === dni);
+            const afiliado = PADRON.find(x => x.id === selectedAfiliadoId) || PADRON.find(x => x.dni === dni);
             if (afiliado) {
                 if (!afiliado.seguimientos) afiliado.seguimientos = [];
                 // Le inyectamos el seguimiento que acabamos de armar
@@ -841,6 +893,8 @@ async function exportarEstadisticasPDF() {
             // Gráfico 5: Referencia Política
             if (statsData.grafico_referencia_politica && statsData.grafico_referencia_politica.datasets && statsData.grafico_referencia_politica.etiquetas?.length > 0) {
                 const coloresRef = {
+                    "La Cámpora + Aliados": "#4ba3d7",
+                    "NEP + Aliados": "#4a9c67",
                     "La Cámpora - Adherente": "#a9d1e5", "La Cámpora": "#4ba3d7",
                     "Kirchnerismo no Organizado": "#b9b9b9", "NEP": "#4a9c67",
                     "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107",
@@ -1138,6 +1192,8 @@ async function exportarEstadisticasPDF() {
             // Gráfico Referencia Política
             if (statsData.grafico_referencia_politica && statsData.grafico_referencia_politica.datasets && statsData.grafico_referencia_politica.etiquetas?.length > 0) {
                 const coloresRef = {
+                    "La Cámpora + Aliados": "#4ba3d7",
+                    "NEP + Aliados": "#4a9c67",
                     "La Cámpora - Adherente": "#a9d1e5", "La Cámpora": "#4ba3d7",
                     "Kirchnerismo no Organizado": "#b9b9b9", "NEP": "#4a9c67",
                     "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107",

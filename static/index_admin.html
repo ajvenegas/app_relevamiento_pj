@@ -5,13 +5,13 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Barlow:wght@300;400;500;600&amp;display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20261117_3">
+  <link rel="stylesheet" href="css/style.css?v=20261120_1">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <script src="js/html2pdf.bundle.min.js"></script>
   <script src="js/config.js?v=20261112_4" defer></script>
-  <script src="js/charts.js?v=20261112_4" defer></script>
-  <script src="js/padron.js?v=20261112_4" defer></script>
+  <script src="js/charts.js?v=20261120_2" defer></script>
+  <script src="js/padron.js?v=20261120_1" defer></script>
   <!-- <script src="js/recorrido.js" defer></script>-->
   <script src="js/circuitos.js?v=20261112_4" defer></script>
   <script src="js/app.js?v=20261117_1" defer></script>
@@ -93,6 +93,54 @@
         <div class="chart-filter-dropdown" id="dropdownFiltroAgruparAdmin"></div>
       </div>
     </div>
+  </div>
+
+  <!-- BARRA DE FILTROS POR CATEGORÍAS (GRÁFICOS ADMIN) -->
+  <div class="admin-charts-filter-bar" id="adminChartsFilterBar", style="margin-top: 20px;">
+    <div class="admin-charts-filter-group">
+      <label for="filtAdminGrafGenero">Género</label>
+      <select class="filter-select" id="filtAdminGrafGenero" onchange="aplicarFiltrosGraficosAdmin()">
+        <option value="">Todos</option>
+        <option value="F">Mujeres</option>
+        <option value="M">Varones</option>
+        <option value="X">Otro (X)</option>
+      </select>
+    </div>
+    <div class="admin-charts-filter-group">
+      <label for="filtAdminGrafEdad">Grupo etario</label>
+      <select class="filter-select" id="filtAdminGrafEdad" onchange="aplicarFiltrosGraficosAdmin()">
+        <option value="">Todos</option>
+        <option value="16-25">16-25</option>
+        <option value="26-40">26-40</option>
+        <option value="41-55">41-55</option>
+        <option value="56-70">56-70</option>
+        <option value="71+">71+</option>
+      </select>
+    </div>
+    <div class="admin-charts-filter-group">
+      <label for="filtAdminGrafContacto">Tipo de contacto</label>
+      <select class="filter-select" id="filtAdminGrafContacto" onchange="aplicarFiltrosGraficosAdmin()">
+        <option value="">Todos</option>
+        <option value="sin_contacto">Sin contacto</option>
+        <option value="Contactado – buena recepción">Contactado – buena recepción</option>
+        <option value="Contactado – mala recepción">Contactado – mala recepción</option>
+        <option value="No respondió – dejamos carta">No respondió – dejamos carta</option>
+        <option value="No respondió – no dejamos nada">No respondió – no dejamos nada</option>
+        <option value="No vive más ahí / se mudó">No vive más ahí / se mudó</option>
+        <option value="Dirección incorrecta / no ubicado">Dirección incorrecta / no ubicado</option>
+        <option value="Fallecido/a">Fallecido/a</option>
+        <option value="No está afiliado (según la persona)">No está afiliado (según la persona)</option>
+        <option value="Se desafilió / pidió baja">Se desafilió / pidió baja</option>
+      </select>
+    </div>
+    <div class="admin-charts-filter-group">
+      <label for="filtAdminGrafOrg">Organización</label>
+      <select class="filter-select" id="filtAdminGrafOrg" onchange="aplicarFiltrosGraficosAdmin()">
+        <option value="">Todas</option>
+        <option value="sin_organizacion">Sin organización</option>
+      </select>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="limpiarFiltrosGraficosAdmin()" style="align-self: flex-end;">✕ Limpiar</button>
   </div>
 
   <!-- GRAFICOS DE ADMINISTRADOR -->
@@ -208,29 +256,66 @@
       <div class="filters-bar" id="padronFilters">
         <input class="filter-input" id="searchInput" placeholder="🔍 Apellido, nombre o DNI..."
           oninput="filterPadron()">
-        <select class="filter-select" id="filtOrganizacion" onchange="filterPadron()">
-          <option value="">Todas las organizaciones</option>
-        </select>
-        <select class="filter-select" id="filtBarrio" onchange="filterPadron()">
-          <option value="">Todos los barrios</option>
-        </select>
-        <select class="filter-select" id="filtCircuito" onchange="filterPadron()">
-          <option value="">Todos los circuitos</option>
-        </select>
-        <select class="filter-select" id="filtContacto" onchange="filterPadron()">
-          <option value="">Todos los contactos</option>
-          <option value="sin_contacto">Sin contacto</option>
-          <option value="Contactado – buena recepción">Contactado – buena recepción</option>
-          <option value="Contactado – mala recepción">Contactado – mala recepción</option>
-          <option value="No respondió – dejamos carta">No respondió – dejamos carta</option>
-          <option value="No respondió – no dejamos nada">No respondió – no dejamos nada</option>
-          <option value="No vive más ahí / se mudó">No vive más ahí / se mudó</option>
-          <option value="Dirección incorrecta / no ubicado">Dirección incorrecta / no ubicado</option>
-          <option value="Fallecido/a">Fallecido/a</option>
-          <option value="No está afiliado (según la persona)">No está afiliado (según la persona)</option>
-          <option value="Se desafilió / pidió baja">Se desafilió / pidió baja</option>
-        </select>
-        <button class="btn btn-secondary btn-sm" onclick="clearFilters()">✕ Limpiar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnAbrirFiltros" onclick="abrirModalFiltros()">
+          Filtrar <span id="filtrosActivosBadge" class="filtros-badge" style="display:none;">0</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="clearFilters()">✕ Limpiar</button>
+      </div>
+      <div class="modal-overlay" id="modalFiltros" onclick="if(event.target===this)cerrarModalFiltros()">
+        <div class="modal" style="max-width: 560px;">
+          <div class="modal-header">
+            <div class="modal-title">Filtrar Padrón</div>
+            <button type="button" class="modal-close" onclick="cerrarModalFiltros()">✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="filtros-modal-grid">
+              <div class="filtros-modal-field">
+                <label for="filtOrganizacion">Organización</label>
+                <select class="filter-select" id="filtOrganizacion" onchange="filterPadron()">
+                  <option value="">Todas las organizaciones</option>
+                </select>
+              </div>
+              <div class="filtros-modal-field">
+                <label for="filtBarrio">Barrio</label>
+                <select class="filter-select" id="filtBarrio" onchange="filterPadron()">
+                  <option value="">Todos los barrios</option>
+                </select>
+              </div>
+              <div class="filtros-modal-field">
+                <label for="filtCircuito">Circuito</label>
+                <select class="filter-select" id="filtCircuito" onchange="filterPadron()">
+                  <option value="">Todos los circuitos</option>
+                </select>
+              </div>
+              <div class="filtros-modal-field">
+                <label for="filtAnioAfiliacion">Año de afiliación</label>
+                <select class="filter-select" id="filtAnioAfiliacion" onchange="filterPadron()">
+                  <option value="">Todos los años</option>
+                </select>
+              </div>
+              <div class="filtros-modal-field" style="grid-column: 1 / -1;">
+                <label for="filtContacto">Último contacto</label>
+                <select class="filter-select" id="filtContacto" onchange="filterPadron()">
+                  <option value="">Todos los contactos</option>
+                  <option value="sin_contacto">Sin contacto</option>
+                  <option value="Contactado – buena recepción">Contactado – buena recepción</option>
+                  <option value="Contactado – mala recepción">Contactado – mala recepción</option>
+                  <option value="No respondió – dejamos carta">No respondió – dejamos carta</option>
+                  <option value="No respondió – no dejamos nada">No respondió – no dejamos nada</option>
+                  <option value="No vive más ahí / se mudó">No vive más ahí / se mudó</option>
+                  <option value="Dirección incorrecta / no ubicado">Dirección incorrecta / no ubicado</option>
+                  <option value="Fallecido/a">Fallecido/a</option>
+                  <option value="No está afiliado (según la persona)">No está afiliado (según la persona)</option>
+                  <option value="Se desafilió / pidió baja">Se desafilió / pidió baja</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="clearFilters()">✕ Limpiar</button>
+            <button type="button" class="btn btn-primary" onclick="filterPadron(); cerrarModalFiltros()">✓ Aplicar</button>
+          </div>
+        </div>
       </div>
       <div id="padronInfo" style="font-size:0.82rem; color:var(--gray-400); margin-bottom:10px;"></div>
       <div class="table-wrap">

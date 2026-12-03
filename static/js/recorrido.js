@@ -587,6 +587,7 @@ function descargarRecorridoXLSX() {
             "Organización": a.organizacion || '',
             "Referencia Gremial": a.referenciaGremial || '',
             "Grupo": a.grupo || '',
+            "Alianza": a.alianza || '',
             "Resultado Contacto": (a.tipoContacto && a.tipoContacto !== '—') ? a.tipoContacto : '',
             "Último Contacto": a.ultimoContacto || '',
             "Operador": (a.operador && a.operador !== '—') ? a.operador : '',

@@ -473,6 +473,22 @@ def cargar_seguimientos_desde_excel(ruta_excel: str, limpiar: bool = False, db =
                         af.telefono_alternativo = cambios["telefono_alternativo"]
                     if "mail" in cambios:
                         af.mail = cambios["mail"]
+                    af.alianza = models.calcular_alianza(af.organizacion, af.referencia_gremial)
+
+        # Asegurar que todos los afiliados con organización o referencia gremial tengan su alianza calculada
+        afiliados_con_org_o_gremio = (
+            db.query(models.Afiliado)
+            .filter(
+                (models.Afiliado.organizacion.isnot(None))
+                | (models.Afiliado.referencia_gremial.isnot(None))
+                | (models.Afiliado.alianza.isnot(None))
+            )
+            .all()
+        )
+        for af in afiliados_con_org_o_gremio:
+            alianza_calc = models.calcular_alianza(af.organizacion, af.referencia_gremial)
+            if af.alianza != alianza_calc:
+                af.alianza = alianza_calc
 
         db.commit()
         print("✅ ¡Seguimientos guardados con éxito!")

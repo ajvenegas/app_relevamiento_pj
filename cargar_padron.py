@@ -69,7 +69,7 @@ padron_2026 = {row['Matrícula']: row for row in df_2026.to_dict('records') if r
 
 # Cargar el padrón nuevo oficial (nuevo_padron_2026.xlsx) con afiliaciones políticas/sindicales
 ruta_nuevo_padron = "padrones/nuevo_padron_2026.xlsx"
-from actualizar_afiliaciones_padron import leer_afiliados_completos_excel
+from actualizar_afiliaciones_padron import leer_afiliados_completos_excel, actualizar_afiliaciones_en_db
 print(f"⏳ Leyendo padrón nuevo y afiliaciones desde {ruta_nuevo_padron}...")
 padron_nuevo_actual, _ = leer_afiliados_completos_excel(ruta_nuevo_padron)
 print(f"📋 Afiliados activos en el padrón nuevo ({ruta_nuevo_padron}): {len(padron_nuevo_actual)}")
@@ -81,9 +81,13 @@ inactivos_count = 0
 
 print("🔍 Analizando padrón nuevo (activos) y padrones anteriores (inactivos)...")
 
-# PASO A: Cargar todos los afiliados del padrón nuevo como ACTIVOS (activo=True)
-for dni, datos_nuevo in padron_nuevo_actual.items():
-    if dni in dnis_guardados:
+# PASO A: Cargar todos los afiliados del padrón nuevo como ACTIVOS (activo=True),
+# incluyendo personas distintas que comparten el mismo DNI.
+personas_guardadas = set()
+for datos_nuevo in padron_nuevo_actual:
+    dni = datos_nuevo["dni"]
+    clave_persona = (dni, (datos_nuevo.get("apellido") or "").upper(), (datos_nuevo.get("nombre") or "").upper())
+    if clave_persona in personas_guardadas:
         continue
 
     ref_viejo = padron_2025.get(dni) or padron_2026.get(dni)
@@ -96,8 +100,13 @@ for dni, datos_nuevo in padron_nuevo_actual.items():
     datos_afiliado = dict(datos_nuevo)
     datos_afiliado["novedad"] = novedad
     datos_afiliado["activo"] = True
+    datos_afiliado["alianza"] = models.calcular_alianza(
+        datos_afiliado.get("organizacion"),
+        datos_afiliado.get("referencia_gremial"),
+    )
 
     afiliados_a_guardar.append(models.Afiliado(**datos_afiliado))
+    personas_guardadas.add(clave_persona)
     dnis_guardados.add(dni)
     activos_count += 1
 
@@ -137,6 +146,7 @@ for fuente_vieja in (padron_2026, padron_2025):
             organizacion=None,
             referencia_gremial=None,
             grupo=None,
+            alianza=None,
         )
         afiliados_a_guardar.append(afiliado)
         dnis_guardados.add(dni)
@@ -152,9 +162,26 @@ try:
     # bulk_save_objects es extremadamente rápido para bases de datos grandes
     db.bulk_save_objects(afiliados_a_guardar)
     db.commit()
-    print("✅ ¡Proceso finalizado con éxito!")
+    print("✅ Padrón base guardado con éxito.")
 except Exception as e:
     db.rollback()
     print(f"❌ Error al guardar en la base de datos: {e}")
+    raise
 finally:
     db.close()
+
+# Enriquecer afiliaciones complementarias desde planillas adicionales si están disponibles
+padrones_complementarios = [
+    ("padrones/padron_2026_solo_organizaciones.xlsx", False),
+    ("seguimientos/comuna 3/comuna 3 /PADRON JUSTICIALISTA para distrito c3.xlsx", True),
+]
+for ruta_extra, forzar_extra in padrones_complementarios:
+    if os.path.exists(ruta_extra):
+        print(f"🔄 Enriqueciendo afiliaciones y alianzas desde {ruta_extra}...")
+        actualizar_afiliaciones_en_db(
+            ruta_excel=ruta_extra,
+            forzar=forzar_extra,
+            agregar_faltantes=False,
+        )
+
+print("✅ ¡Carga completa del padrón y cálculo de alianzas finalizados con éxito!")

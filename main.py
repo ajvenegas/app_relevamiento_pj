@@ -142,6 +142,7 @@ class AfiliadoResponse(BaseModel):
     organizacion: Optional[str] = None
     referencia_gremial: Optional[str] = None
     grupo: Optional[str] = None
+    alianza: Optional[str] = None
 
     seguimientos: List[SeguimientoResponse] = []
 
@@ -653,6 +654,20 @@ def calcular_grafico_referencia_politica(
     basica_id: Optional[int] = None,
     filtros: Optional[dict] = None,
 ):
+    mapeo_alianza_label = {
+        "LC+Aliados": "La Cámpora + Aliados",
+        "NEP+Aliados": "NEP + Aliados",
+        "PxC": "PxC",
+        "MDF": "MDF",
+    }
+    referencias_permitidas = [
+        "La Cámpora + Aliados",
+        "NEP + Aliados",
+        "PxC",
+        "MDF",
+        "Sin organización",
+    ]
+
     dict_afiliados = {}
 
     def obtener_eje(comuna_val, circuito_val):
@@ -660,7 +675,7 @@ def calcular_grafico_referencia_politica(
             return f"C{comuna_val}" if comuna_val else "Sin"
         return str(circuito_val) if circuito_val else "Sin"
 
-    # 1. Traemos a los Militantes (Son "La Cámpora" por defecto y tienen prioridad máxima)
+    # 1. Militantes (pertenecen a UB de La Cámpora -> "La Cámpora + Aliados" y tienen prioridad máxima)
     query_militantes = db.query(
         models.Afiliado.id,
         models.Afiliado.comuna,
@@ -668,7 +683,7 @@ def calcular_grafico_referencia_politica(
     ).join(
         models.Militante, models.Afiliado.id == models.Militante.afiliado_id
     ).filter(models.Afiliado.activo == True)
-    
+
     if permiso_comuna != 0:
         query_militantes = query_militantes.filter(models.Afiliado.comuna == permiso_comuna)
     if lista_circuitos and len(lista_circuitos) > 0:
@@ -677,105 +692,103 @@ def calcular_grafico_referencia_politica(
         query_militantes = query_militantes.filter(models.Militante.basica_id == basica_id)
     if filtros:
         query_militantes = aplicar_filtros_graficos_afiliado(query_militantes, **filtros)
-        
+
     for afi_id, comuna_val, circuito_val in query_militantes.all():
         dict_afiliados[afi_id] = {
-            'eje': obtener_eje(comuna_val, circuito_val),
-            'org': 'La Cámpora',
-            'es_militante': True
+            "eje": obtener_eje(comuna_val, circuito_val),
+            "ref": "La Cámpora + Aliados",
+            "es_militante": True,
         }
 
-    # 2. Traemos la afiliación política cargada en el Padrón (Afiliado.organizacion)
-    query_padron_org = db.query(
+    # 2. Afiliados con campo 'alianza' o marcados explícitamente como 'Sin organización'
+    query_alianza = db.query(
         models.Afiliado.id,
         models.Afiliado.comuna,
         models.Afiliado.circuito,
-        models.Afiliado.organizacion
+        models.Afiliado.alianza,
+        models.Afiliado.organizacion,
     ).filter(
         models.Afiliado.activo == True,
-        models.Afiliado.organizacion.isnot(None),
-        models.Afiliado.organizacion != ""
+        or_(
+            and_(models.Afiliado.alianza.isnot(None), models.Afiliado.alianza != ""),
+            models.Afiliado.organizacion == "Sin organización",
+        ),
     )
 
     if permiso_comuna != 0:
-        query_padron_org = query_padron_org.filter(models.Afiliado.comuna == permiso_comuna)
+        query_alianza = query_alianza.filter(models.Afiliado.comuna == permiso_comuna)
     if lista_circuitos and len(lista_circuitos) > 0:
-        query_padron_org = query_padron_org.filter(models.Afiliado.circuito.in_(lista_circuitos))
+        query_alianza = query_alianza.filter(models.Afiliado.circuito.in_(lista_circuitos))
     if filtros:
-        query_padron_org = aplicar_filtros_graficos_afiliado(query_padron_org, **filtros)
+        query_alianza = aplicar_filtros_graficos_afiliado(query_alianza, **filtros)
 
-    for afi_id, comuna_val, circuito_val, org_padron in query_padron_org.all():
-        if afi_id in dict_afiliados and dict_afiliados[afi_id].get('es_militante'):
+    for afi_id, comuna_val, circuito_val, alianza_val, org_val in query_alianza.all():
+        if afi_id in dict_afiliados and dict_afiliados[afi_id].get("es_militante"):
             continue
-        dict_afiliados[afi_id] = {
-            'eje': obtener_eje(comuna_val, circuito_val),
-            'org': org_padron,
-            'fecha': datetime.min
-        }
+        alianza_limpia = str(alianza_val).strip() if alianza_val else ""
+        ref = mapeo_alianza_label.get(alianza_limpia)
+        if not ref and str(org_val or "").strip() == "Sin organización":
+            ref = "Sin organización"
+        if ref:
+            dict_afiliados[afi_id] = {
+                "eje": obtener_eje(comuna_val, circuito_val),
+                "ref": ref,
+            }
 
-    # 3. Superponemos Seguimientos con organización informada (si modificaron la afiliación, pisan la del padrón)
-    query_org = db.query(
-        models.Afiliado.id,
-        models.Afiliado.comuna,
-        models.Afiliado.circuito,
-        models.Seguimiento.organizacion,
-        models.Seguimiento.fecha,
-        models.Seguimiento.id
-    ).join(
-        models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
-    ).filter(
-        models.Afiliado.activo == True,
-        models.Seguimiento.organizacion.isnot(None),
-        models.Seguimiento.organizacion != ""
-    ).order_by(models.Seguimiento.id.asc())
-
-    if permiso_comuna != 0:
-        query_org = query_org.filter(models.Afiliado.comuna == permiso_comuna)
-    if lista_circuitos and len(lista_circuitos) > 0:
-        query_org = query_org.filter(models.Afiliado.circuito.in_(lista_circuitos))
+    # 3. Si se filtra por un usuario específico (ej. Básica en vista Comuna), superponer sus seguimientos
     if usuario_id is not None:
-        query_org = query_org.filter(models.Seguimiento.usuario_id == usuario_id)
-    if filtros:
-        query_org = aplicar_filtros_graficos_afiliado(query_org, **filtros)
+        query_seg = db.query(
+            models.Afiliado.id,
+            models.Afiliado.comuna,
+            models.Afiliado.circuito,
+            models.Seguimiento.organizacion,
+            models.Seguimiento.referencia_gremial,
+        ).join(
+            models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id
+        ).filter(
+            models.Afiliado.activo == True,
+            models.Seguimiento.usuario_id == usuario_id,
+            or_(
+                and_(models.Seguimiento.organizacion.isnot(None), models.Seguimiento.organizacion != ""),
+                and_(models.Seguimiento.referencia_gremial.isnot(None), models.Seguimiento.referencia_gremial != ""),
+            ),
+        ).order_by(models.Seguimiento.id.asc())
 
-    for afi_id, comuna_val, circuito_val, org_seg, fecha_seg, seg_id in query_org.all():
-        if afi_id in dict_afiliados and dict_afiliados[afi_id].get('es_militante'):
-            continue
-        dict_afiliados[afi_id] = {
-            'eje': obtener_eje(comuna_val, circuito_val),
-            'org': org_seg,
-            'seg_id': seg_id
-        }
+        if permiso_comuna != 0:
+            query_seg = query_seg.filter(models.Afiliado.comuna == permiso_comuna)
+        if lista_circuitos and len(lista_circuitos) > 0:
+            query_seg = query_seg.filter(models.Afiliado.circuito.in_(lista_circuitos))
+        if filtros:
+            query_seg = aplicar_filtros_graficos_afiliado(query_seg, **filtros)
+
+        for afi_id, comuna_val, circuito_val, org_seg, gremio_seg in query_seg.all():
+            if afi_id in dict_afiliados and dict_afiliados[afi_id].get("es_militante"):
+                continue
+            alianza_seg = models.calcular_alianza(org_seg, gremio_seg)
+            ref_seg = mapeo_alianza_label.get(alianza_seg) if alianza_seg else None
+            if not ref_seg and str(org_seg or "").strip() == "Sin organización":
+                ref_seg = "Sin organización"
+            if ref_seg:
+                dict_afiliados[afi_id] = {
+                    "eje": obtener_eje(comuna_val, circuito_val),
+                    "ref": ref_seg,
+                }
+            elif org_seg and str(org_seg).strip():
+                dict_afiliados.pop(afi_id, None)
 
     # 4. Sumamos los totales finales por eje (Comuna en Admin, Circuito en Comuna)
-    mapeo_agrupacion = {
-        "La Cámpora": "La Cámpora + Aliados",
-        "El Hormiguero": "La Cámpora + Aliados",
-        "Aliados": "La Cámpora + Aliados",
-        "Kirchnerismo no Organizado": "La Cámpora + Aliados",
-        "NEP": "NEP + Aliados",
-        "PxC": "NEP + Aliados",
-        "MOV. EVITA": "NEP + Aliados",
-    }
-    orgs_permitidas = [
-        "La Cámpora + Aliados",
-        "NEP + Aliados",
-        "UC",
-        "Sin organización",
-    ]
     conteo_final = {}
 
     for afi_id, data in dict_afiliados.items():
-        eje = data['eje']
-        org_cruda = str(data['org']).strip()
-        org = mapeo_agrupacion.get(org_cruda, org_cruda)
-        if org not in orgs_permitidas:
+        eje = data["eje"]
+        ref = data["ref"]
+        if ref not in referencias_permitidas:
             continue
 
         if eje not in conteo_final:
-            conteo_final[eje] = {o: 0 for o in orgs_permitidas}
+            conteo_final[eje] = {r: 0 for r in referencias_permitidas}
 
-        conteo_final[eje][org] += 1
+        conteo_final[eje][ref] += 1
 
     def orden_eje(clave: str):
         num = clave.lstrip("C")
@@ -784,17 +797,17 @@ def calcular_grafico_referencia_politica(
     ejes_ordenados = sorted(list(conteo_final.keys()), key=orden_eje)
     datasets_org = []
 
-    for org in orgs_permitidas:
-        serie = [conteo_final[e][org] for e in ejes_ordenados]
+    for ref in referencias_permitidas:
+        serie = [conteo_final[e][ref] for e in ejes_ordenados]
         if sum(serie) > 0:
             datasets_org.append({
-                "label": org,
-                "data": serie
+                "label": ref,
+                "data": serie,
             })
 
     return {
         "etiquetas": ejes_ordenados,
-        "datasets": datasets_org
+        "datasets": datasets_org,
     }
 
 
@@ -1312,6 +1325,7 @@ def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener
         models.Afiliado.organizacion,
         models.Afiliado.referencia_gremial,
         models.Afiliado.grupo,
+        models.Afiliado.alianza,
     )
     if usuario_db.permiso_comuna != 0:
         q_af = q_af.filter(models.Afiliado.comuna == int(usuario_db.permiso_comuna))
@@ -1343,6 +1357,7 @@ def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener
             "organizacion": r[20],
             "referencia_gremial": r[21],
             "grupo": r[22],
+            "alianza": r[23],
             "seguimientos": segs_por_afiliado.get(r[0], []),
         }
         for r in q_af.all()
@@ -1414,11 +1429,15 @@ async def seguimiento_post(request: GuardarSeguimientoRequest, db: Session = Dep
         observaciones = request.seguimiento.observaciones
     )
 
-    # Si el seguimiento informa una nueva organización o referencia gremial, actualizamos también la ficha del afiliado
+    # Si el seguimiento informa una nueva organización o referencia gremial, actualizamos también la ficha del afiliado y su alianza
     if request.seguimiento.organizacion and request.seguimiento.organizacion.strip():
         afiliado_db.organizacion = request.seguimiento.organizacion.strip()
     if request.seguimiento.referencia_gremial and request.seguimiento.referencia_gremial.strip():
         afiliado_db.referencia_gremial = request.seguimiento.referencia_gremial.strip()
+    afiliado_db.alianza = models.calcular_alianza(
+        afiliado_db.organizacion,
+        afiliado_db.referencia_gremial,
+    )
 
     try:
         db.add(nuevo_seguimiento)
@@ -1682,6 +1701,7 @@ def estadisticas_admin_get(
         "MOV. EVITA",
         "UC",
         "El Hormiguero",
+        "PM",
         "Aliados",
         "Kirchnerismo no Organizado",
     ]
@@ -1875,7 +1895,7 @@ async def exportar_xlsx_post(
         "id", "dni", "apellido", "nombre", "genero", "fecha_nacimiento",
         "fecha_afiliacion", "profesion", "comuna", "barrio", "circuito",
         "domicilio", "piso_dpto", "cp", "telefono", "telefono_alternativo",
-        "mail", "organizacion", "referencia_gremial", "grupo",
+        "mail", "organizacion", "referencia_gremial", "grupo", "alianza",
         "tipo_documento", "novedad", "activo"
     ]
 
@@ -1903,6 +1923,7 @@ async def exportar_xlsx_post(
         "organizacion": "Organización",
         "referencia_gremial": "Referencia Gremial",
         "grupo": "Grupo",
+        "alianza": "Alianza",
         "tipo_documento": "Tipo Documento",
         "novedad": "Novedad",
         "activo": "Estado Padrón"
@@ -1944,6 +1965,10 @@ async def exportar_xlsx_post(
                 val = org_seg if org_seg else (a.organizacion or "")
             elif c == "referencia_gremial":
                 val = gremio_seg if gremio_seg else (a.referencia_gremial or "")
+            elif c == "alianza":
+                org_ef = org_seg if org_seg else a.organizacion
+                gremio_ef = gremio_seg if gremio_seg else a.referencia_gremial
+                val = models.calcular_alianza(org_ef, gremio_ef) or getattr(a, "alianza", "") or ""
             elif c == "activo":
                 val = "Activo" if getattr(a, "activo", True) else "Inactivo"
             else:

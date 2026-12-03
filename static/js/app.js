@@ -191,6 +191,7 @@ async function cargarDatos() {
                 organizacionPadron:      orgPadron,
                 referenciaGremialPadron: gremioPadron,
                 grupo:                   grupoPadron,
+                alianza:                 (afiliado.alianza || '').trim(),
                 organizacion:            segOrg || orgPadron || '',
                 referenciaGremial:       segGremio || gremioPadron || '',
                 observaciones:  ultimoSeguimiento?.observaciones || '—',

@@ -15,8 +15,15 @@ ORGANIZACIONES_NORM = {
     "HORMIGUERO": "El Hormiguero",
     "EL HORMIGUERO": "El Hormiguero",
     "NEP": "NEP",
+    "KELLY": "NEP",
     "UC": "UC",
     "UYO": "UyO",
+    "FSP": "FSP",
+    "PM": "PM",
+    "MDF": "MDF",
+    "LPO": "LPO",
+    "KM0": "KM0",
+    "KM 0": "KM0",
 }
 
 # Sindicatos / referencias gremiales presentes en la columna ORGANIZACION del padrón
@@ -120,8 +127,8 @@ def mapear_afiliacion_padron(org_raw, grupo_raw):
     elif org_str:
         organizacion = ORGANIZACIONES_NORM.get(org_upper, org_str)
 
-    # Si aún no hay afiliación política y GRUPO indica un espacio político (NEP, UC, PXC)
-    if organizacion is None and grp_upper in ("NEP", "UC", "PXC"):
+    # Si aún no hay afiliación política y GRUPO indica un espacio político (NEP, UC, PXC, MDF)
+    if organizacion is None and grp_upper in ("NEP", "UC", "PXC", "MDF"):
         organizacion = ORGANIZACIONES_NORM.get(grp_upper, grp_upper)
 
     # Si GRUPO es GREMIOS y no había un sindicato específico en ORGANIZACION
@@ -154,7 +161,7 @@ def leer_afiliaciones_excel(ruta_excel: str = "padrones/nuevo_padron_2026.xlsx",
             return None
 
         idx_dni = buscar_idx(["Matrícula", "Matricula", "DNI"])
-        idx_org = buscar_idx(["ORGANIZACION", "ORGANIZACIÓN"])
+        idx_org = buscar_idx(["ORGANIZACION", "ORGANIZACIÓN", "ORGA"])
         idx_grp = buscar_idx(["GRUPO"])
 
         if idx_dni is None:
@@ -170,21 +177,23 @@ def leer_afiliaciones_excel(ruta_excel: str = "padrones/nuevo_padron_2026.xlsx",
             grp_raw = row[idx_grp] if (idx_grp is not None and idx_grp < len(row)) else None
 
             organizacion, referencia_gremial, grupo = mapear_afiliacion_padron(org_raw, grp_raw)
-            if organizacion or referencia_gremial or grupo:
+            alianza = models.calcular_alianza(organizacion, referencia_gremial)
+            if organizacion or referencia_gremial or grupo or alianza:
                 resultado[dni] = {
                     "organizacion": organizacion,
                     "referencia_gremial": referencia_gremial,
                     "grupo": grupo,
+                    "alianza": alianza,
                 }
         return resultado
     finally:
         wb.close()
 
 
-def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026.xlsx", hoja: str = "Afiliados") -> dict:
+def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026.xlsx", hoja: str = "Afiliados") -> tuple:
     """
     Lee todas las filas válidas de CABA (Comunas 1..15) desde nuevo_padron_2026.xlsx en modo streaming
-    y devuelve { dni: dict_campos_afiliado } listo para construir objetos models.Afiliado.
+    y devuelve (lista_dict_campos_afiliado, omitidos_exterior), conservando personas con DNI repetido.
     """
     if not os.path.exists(ruta_excel):
         raise FileNotFoundError(f"No se encontró el archivo Excel en: {ruta_excel}")
@@ -214,7 +223,7 @@ def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026
         idx_fecha_afil = buscar_idx(["Fecha afiliación", "Fecha afiliacion"])
         idx_profesion = buscar_idx(["Profesión", "Profesion"])
         idx_domicilio = buscar_idx(["Domicilio"])
-        idx_org = buscar_idx(["ORGANIZACION", "ORGANIZACIÓN"])
+        idx_org = buscar_idx(["ORGANIZACION", "ORGANIZACIÓN", "ORGA"])
         idx_grp = buscar_idx(["GRUPO"])
 
         if idx_dni is None:
@@ -223,12 +232,19 @@ def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026
         def celda(row, idx):
             return row[idx] if (idx is not None and idx < len(row)) else None
 
-        afiliados = {}
+        afiliados = []
+        vistos = set()
         omitidos_exterior = 0
 
         for row in rows:
             dni = limpiar_dni(celda(row, idx_dni))
-            if not dni or not dni.isdigit() or dni in afiliados:
+            if not dni or not dni.isdigit():
+                continue
+
+            apellido = limpiar_texto(celda(row, idx_apellido))
+            nombre = limpiar_texto(celda(row, idx_nombre))
+            clave_persona = (dni, apellido.upper(), nombre.upper())
+            if clave_persona in vistos:
                 continue
 
             comuna_str = limpiar_texto(celda(row, idx_comuna))
@@ -236,6 +252,7 @@ def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026
                 omitidos_exterior += 1
                 continue
 
+            vistos.add(clave_persona)
             circuito_str = limpiar_texto(celda(row, idx_circuito)).lstrip("0")
             circuito_val = int(circuito_str) if circuito_str.isdigit() else None
 
@@ -243,12 +260,13 @@ def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026
             organizacion, referencia_gremial, grupo = mapear_afiliacion_padron(
                 celda(row, idx_org), celda(row, idx_grp)
             )
+            alianza = models.calcular_alianza(organizacion, referencia_gremial)
 
-            afiliados[dni] = {
+            afiliados.append({
                 "dni": dni,
                 "tipo_documento": limpiar_texto(celda(row, idx_tipo_doc)),
-                "apellido": limpiar_texto(celda(row, idx_apellido)),
-                "nombre": limpiar_texto(celda(row, idx_nombre)),
+                "apellido": apellido,
+                "nombre": nombre,
                 "genero": limpiar_texto(celda(row, idx_genero)),
                 "fecha_nacimiento": limpiar_texto(celda(row, idx_fecha_nac)),
                 "fecha_afiliacion": limpiar_texto(celda(row, idx_fecha_afil)),
@@ -264,7 +282,8 @@ def leer_afiliados_completos_excel(ruta_excel: str = "padrones/nuevo_padron_2026
                 "organizacion": organizacion,
                 "referencia_gremial": referencia_gremial,
                 "grupo": grupo,
-            }
+                "alianza": alianza,
+            })
 
         return afiliados, omitidos_exterior
     finally:
@@ -287,17 +306,22 @@ def actualizar_afiliaciones_en_db(
 
     print(f"⏳ Leyendo padrón y afiliaciones desde {ruta_excel}...")
     afiliados_excel, omitidos_exterior = leer_afiliados_completos_excel(ruta_excel)
-    mapa_excel = {
-        dni: {
-            "organizacion": datos["organizacion"],
-            "referencia_gremial": datos["referencia_gremial"],
-            "grupo": datos["grupo"],
-        }
-        for dni, datos in afiliados_excel.items()
-        if datos["organizacion"] or datos["referencia_gremial"] or datos["grupo"]
-    }
+    mapa_excel_persona = {}
+    mapa_excel_dni = {}
+    dnis_con_afiliacion = set()
+    for datos in afiliados_excel:
+        if datos["organizacion"] or datos["referencia_gremial"] or datos["grupo"]:
+            info = {
+                "organizacion": datos["organizacion"],
+                "referencia_gremial": datos["referencia_gremial"],
+                "grupo": datos["grupo"],
+            }
+            clave = (datos["dni"], (datos["apellido"] or "").upper(), (datos["nombre"] or "").upper())
+            mapa_excel_persona[clave] = info
+            mapa_excel_dni[datos["dni"]] = info
+            dnis_con_afiliacion.add(datos["dni"])
     print(f"📋 Afiliados de CABA leídos en {ruta_excel}: {len(afiliados_excel)} (omitidos del exterior: {omitidos_exterior})")
-    print(f"📋 Registros con afiliación/grupo detectados: {len(mapa_excel)}")
+    print(f"📋 Registros con afiliación/grupo detectados: {len(mapa_excel_persona)}")
 
     db = SessionLocal()
     try:
@@ -320,7 +344,7 @@ def actualizar_afiliaciones_en_db(
                 if grem_s and str(grem_s).strip():
                     segs_gremio[af_id] = str(grem_s).strip()
 
-        lista_dnis = list(mapa_excel.keys())
+        lista_dnis = list(dnis_con_afiliacion)
         afiliados_db = []
         for i in range(0, len(lista_dnis), 500):
             lote_dnis = lista_dnis[i : i + 500]
@@ -334,27 +358,44 @@ def actualizar_afiliaciones_en_db(
         conteo_grupo = Counter()
 
         for af in afiliados_db:
-            info = mapa_excel.get(str(af.dni).strip())
+            clave_af = (str(af.dni).strip(), (af.apellido or "").strip().upper(), (af.nombre or "").strip().upper())
+            info = mapa_excel_persona.get(clave_af) or mapa_excel_dni.get(str(af.dni).strip())
             if not info:
                 continue
 
-            if info["grupo"]:
+            if info["grupo"] and (forzar or not (af.grupo and str(af.grupo).strip())):
                 af.grupo = info["grupo"]
                 conteo_grupo[info["grupo"]] += 1
 
             if af.id in segs_org and not forzar:
                 af.organizacion = segs_org[af.id]
-            elif info["organizacion"]:
+            elif info["organizacion"] and (forzar or not (af.organizacion and str(af.organizacion).strip())):
                 af.organizacion = info["organizacion"]
                 conteo_org[info["organizacion"]] += 1
 
             if af.id in segs_gremio and not forzar:
                 af.referencia_gremial = segs_gremio[af.id]
-            elif info["referencia_gremial"]:
+            elif info["referencia_gremial"] and (forzar or not (af.referencia_gremial and str(af.referencia_gremial).strip())):
                 af.referencia_gremial = info["referencia_gremial"]
                 conteo_gremio[info["referencia_gremial"]] += 1
 
+            af.alianza = models.calcular_alianza(af.organizacion, af.referencia_gremial)
             actualizados += 1
+
+        # Sincronizar 'alianza' en cualquier otro afiliado de la BD con organización o gremio
+        afiliados_con_afiliacion = (
+            db.query(models.Afiliado)
+            .filter(
+                (models.Afiliado.organizacion.isnot(None))
+                | (models.Afiliado.referencia_gremial.isnot(None))
+                | (models.Afiliado.alianza.isnot(None))
+            )
+            .all()
+        )
+        for af in afiliados_con_afiliacion:
+            alianza_calc = models.calcular_alianza(af.organizacion, af.referencia_gremial)
+            if af.alianza != alianza_calc:
+                af.alianza = alianza_calc
 
         nuevos_insertados = 0
         conteo_nuevos_comuna = Counter()
@@ -362,13 +403,16 @@ def actualizar_afiliaciones_en_db(
         conteo_nuevos_gremio = Counter()
 
         if agregar_faltantes:
-            dnis_existentes = {
-                str(r[0]).strip() for r in db.query(models.Afiliado.dni).all()
+            personas_existentes = {
+                (str(r[0]).strip(), (r[1] or "").strip().upper(), (r[2] or "").strip().upper())
+                for r in db.query(models.Afiliado.dni, models.Afiliado.apellido, models.Afiliado.nombre).all()
             }
             objetos_nuevos = []
-            for dni, datos in afiliados_excel.items():
-                if dni not in dnis_existentes:
+            for datos in afiliados_excel:
+                clave = (datos["dni"], (datos["apellido"] or "").upper(), (datos["nombre"] or "").upper())
+                if clave not in personas_existentes:
                     objetos_nuevos.append(models.Afiliado(**datos))
+                    personas_existentes.add(clave)
                     conteo_nuevos_comuna[f"Comuna {datos['comuna']}"] += 1
                     if datos["organizacion"]:
                         conteo_nuevos_org[datos["organizacion"]] += 1

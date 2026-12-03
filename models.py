@@ -1,3 +1,4 @@
+import unicodedata
 from sqlalchemy import Column, Integer, Boolean, String, Text, DateTime, ForeignKey, inspect, text
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -59,6 +60,7 @@ class Afiliado(Base):
     organizacion = Column(String, index=True, nullable=True)
     referencia_gremial = Column(String, index=True, nullable=True)
     grupo = Column(String, nullable=True)
+    alianza = Column(String, index=True, nullable=True)
     
     # Relación: Un afiliado tiene muchos seguimientos
     seguimientos = relationship("Seguimiento", back_populates="afiliado", cascade="all, delete-orphan")
@@ -125,10 +127,69 @@ class Militante(Base):
     basica = relationship("Basica", back_populates="militantes")
 
 
+ALIANZA_POR_ORGANIZACION_O_GREMIO = {
+    # LC+Aliados
+    "UYO": "LC+Aliados",
+    "PM": "LC+Aliados",
+    "EL HORMIGUERO": "LC+Aliados",
+    "HORMIGUERO": "LC+Aliados",
+    "LA CAMPORA": "LC+Aliados",
+    "CAMPORA": "LC+Aliados",
+    "LC": "LC+Aliados",
+    "ATE": "LC+Aliados",
+    "TAXISTAS": "LC+Aliados",
+    "AFIP": "LC+Aliados",
+    "UTE": "LC+Aliados",
+    "SITRAJU": "LC+Aliados",
+    "VIALIDAD": "LC+Aliados",
+    "SANIDAD": "LC+Aliados",
+    "BANCARIA": "LC+Aliados",
+    "UNION FERROVIARIA": "LC+Aliados",
+    "SECASFPI": "LC+Aliados",
+    "PASTELEROS": "LC+Aliados",
+    "APSEE": "LC+Aliados",
+    # NEP+Aliados
+    "NEP": "NEP+Aliados",
+    "KELLY": "NEP+Aliados",
+    "UPCN": "NEP+Aliados",
+    # PxC
+    "PXC": "PxC",
+    "SUTERH": "PxC",
+    # MDF
+    "MDF": "MDF",
+    "LPO": "MDF",
+    "KM0": "MDF",
+    "KM 0": "MDF",
+}
+
+
+def _normalizar_clave_alianza(valor) -> str:
+    if not valor:
+        return ""
+    s = str(valor).strip()
+    if not s:
+        return ""
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+    return " ".join(s.upper().split())
+
+
+def calcular_alianza(organizacion=None, referencia_gremial=None):
+    """
+    Calcula la alianza a la que pertenece un afiliado en base a su organización
+    o referencia gremial.
+    Valores posibles: 'LC+Aliados', 'NEP+Aliados', 'PxC', 'MDF' o None.
+    """
+    for valor in (organizacion, referencia_gremial):
+        clave = _normalizar_clave_alianza(valor)
+        if clave in ALIANZA_POR_ORGANIZACION_O_GREMIO:
+            return ALIANZA_POR_ORGANIZACION_O_GREMIO[clave]
+    return None
+
+
 def asegurar_columnas_afiliados(engine):
     """
     Asegura que la tabla 'afiliados' tenga las columnas organizacion,
-    referencia_gremial, grupo y activo, además de los índices necesarios en la base de datos.
+    referencia_gremial, grupo, alianza y activo, además de los índices necesarios en la base de datos.
     """
     inspector = inspect(engine)
     if "afiliados" not in inspector.get_table_names():
@@ -138,6 +199,7 @@ def asegurar_columnas_afiliados(engine):
         ("organizacion", "VARCHAR(255)"),
         ("referencia_gremial", "VARCHAR(255)"),
         ("grupo", "VARCHAR(255)"),
+        ("alianza", "VARCHAR(255)"),
         ("activo", "BOOLEAN DEFAULT 1 NOT NULL"),
     ]
     indices_sql = [
@@ -145,6 +207,8 @@ def asegurar_columnas_afiliados(engine):
         "CREATE INDEX IF NOT EXISTS ix_afiliados_activo ON afiliados (activo)",
         "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_comuna_circuito ON afiliados (activo, comuna, circuito)",
         "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_org ON afiliados (activo, organizacion)",
+        "CREATE INDEX IF NOT EXISTS ix_afiliados_alianza ON afiliados (alianza)",
+        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_alianza ON afiliados (activo, alianza)",
         "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_id ON seguimientos (afiliado_id)",
         "CREATE INDEX IF NOT EXISTS ix_seguimientos_usuario_id ON seguimientos (usuario_id)",
         "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_resultado ON seguimientos (afiliado_id, resultado_contacto)",

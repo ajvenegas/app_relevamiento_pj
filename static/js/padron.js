@@ -895,10 +895,12 @@ async function exportarEstadisticasPDF() {
                 const coloresRef = {
                     "La Cámpora + Aliados": "#4ba3d7",
                     "NEP + Aliados": "#4a9c67",
+                    "PxC": "#8f68a8",
+                    "MDF": "#d97706",
                     "La Cámpora - Adherente": "#a9d1e5", "La Cámpora": "#4ba3d7",
                     "Kirchnerismo no Organizado": "#b9b9b9", "NEP": "#4a9c67",
-                    "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107",
-                    "PJ": "#1d4ed8", "MOV. EVITA": "#ea580c", "UC": "#0284c7",
+                    "Otros": "#e3e1d6", "Aliados": "#ffc107",
+                    "PJ": "#1d4ed8", "MOV. EVITA": "#ea580c",
                     "El Hormiguero": "#dc2626", "PM": "#7c3aed", "NE": "#0d9488",
                     "UyO": "#db2777", "SOMOS BARRIOS DE PIE": "#ca8a04",
                     "Otro espacio (especificar)": "#cbd5e1", "Sin organización": "#94a3b8"
@@ -1194,10 +1196,12 @@ async function exportarEstadisticasPDF() {
                 const coloresRef = {
                     "La Cámpora + Aliados": "#4ba3d7",
                     "NEP + Aliados": "#4a9c67",
+                    "PxC": "#8f68a8",
+                    "MDF": "#d97706",
                     "La Cámpora - Adherente": "#a9d1e5", "La Cámpora": "#4ba3d7",
                     "Kirchnerismo no Organizado": "#b9b9b9", "NEP": "#4a9c67",
-                    "Otros": "#e3e1d6", "PxC": "#8f68a8", "Aliados": "#ffc107",
-                    "PJ": "#1d4ed8", "MOV. EVITA": "#ea580c", "UC": "#0284c7",
+                    "Otros": "#e3e1d6", "Aliados": "#ffc107",
+                    "PJ": "#1d4ed8", "MOV. EVITA": "#ea580c",
                     "El Hormiguero": "#dc2626", "PM": "#7c3aed", "NE": "#0d9488",
                     "UyO": "#db2777", "SOMOS BARRIOS DE PIE": "#ca8a04",
                     "Otro espacio (especificar)": "#cbd5e1", "Sin organización": "#94a3b8"

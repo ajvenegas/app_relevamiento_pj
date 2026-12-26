@@ -15,5 +15,14 @@ data/
 scripts/
 padrones/
 seguimientos/
+img_tmp/
 *.xlsx
 todo
+
+# Archivos solo para desarrollo local / VPS con Caddy
+docker-compose.yml
+docker-compose.local.yml
+Caddyfile
+package.json
+package-lock.json
+README.md

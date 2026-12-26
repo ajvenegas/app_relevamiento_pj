@@ -27,8 +27,9 @@ RUN mkdir -p /app/data && chown -R appuser:appgroup /app
 # Cambiamos al usuario sin privilegios antes de iniciar el contenedor
 USER appuser
 
-# Exponemos el puerto interno que usará FastAPI
-EXPOSE 8000
+# Puerto por defecto para Cloud Run (Cloud Run inyecta PORT automáticamente)
+ENV PORT=8080
+EXPOSE 8080
 
-# Comando para iniciar la aplicación con Uvicorn detrás del reverse proxy
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Usamos exec para que uvicorn sea PID 1 y reciba SIGTERM limpiamente en Cloud Run
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*'"]

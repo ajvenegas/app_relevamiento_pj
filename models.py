@@ -190,10 +190,14 @@ def asegurar_columnas_afiliados(engine):
     """
     Asegura que la tabla 'afiliados' tenga las columnas organizacion,
     referencia_gremial, grupo, alianza y activo, además de los índices necesarios en la base de datos.
+    Solo abre una transacción de escritura si falta alguna columna o índice (evita escrituras
+    innecesarias en arranques en frío sobre Cloud Storage FUSE).
     """
     inspector = inspect(engine)
-    if "afiliados" not in inspector.get_table_names():
+    tablas_existentes = set(inspector.get_table_names())
+    if "afiliados" not in tablas_existentes:
         return
+
     columnas_existentes = {col["name"] for col in inspector.get_columns("afiliados")}
     nuevas_columnas = [
         ("organizacion", "VARCHAR(255)"),
@@ -202,22 +206,41 @@ def asegurar_columnas_afiliados(engine):
         ("alianza", "VARCHAR(255)"),
         ("activo", "BOOLEAN DEFAULT 1 NOT NULL"),
     ]
-    indices_sql = [
-        "CREATE INDEX IF NOT EXISTS ix_afiliados_comuna ON afiliados (comuna)",
-        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo ON afiliados (activo)",
-        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_comuna_circuito ON afiliados (activo, comuna, circuito)",
-        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_org ON afiliados (activo, organizacion)",
-        "CREATE INDEX IF NOT EXISTS ix_afiliados_alianza ON afiliados (alianza)",
-        "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_alianza ON afiliados (activo, alianza)",
-        "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_id ON seguimientos (afiliado_id)",
-        "CREATE INDEX IF NOT EXISTS ix_seguimientos_usuario_id ON seguimientos (usuario_id)",
-        "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_resultado ON seguimientos (afiliado_id, resultado_contacto)",
-        "CREATE INDEX IF NOT EXISTS ix_militantes_afiliado_id ON militantes (afiliado_id)",
-        "CREATE INDEX IF NOT EXISTS ix_militantes_basica_id ON militantes (basica_id)",
+    columnas_faltantes = [
+        (nombre_col, tipo_sql)
+        for nombre_col, tipo_sql in nuevas_columnas
+        if nombre_col not in columnas_existentes
     ]
+
+    indices_existentes = set()
+    for tabla in ("afiliados", "seguimientos", "militantes"):
+        if tabla in tablas_existentes:
+            indices_existentes.update(idx["name"] for idx in inspector.get_indexes(tabla))
+
+    indices_definidos = [
+        ("ix_afiliados_comuna", "CREATE INDEX IF NOT EXISTS ix_afiliados_comuna ON afiliados (comuna)"),
+        ("ix_afiliados_activo", "CREATE INDEX IF NOT EXISTS ix_afiliados_activo ON afiliados (activo)"),
+        ("ix_afiliados_activo_comuna_circuito", "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_comuna_circuito ON afiliados (activo, comuna, circuito)"),
+        ("ix_afiliados_activo_org", "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_org ON afiliados (activo, organizacion)"),
+        ("ix_afiliados_alianza", "CREATE INDEX IF NOT EXISTS ix_afiliados_alianza ON afiliados (alianza)"),
+        ("ix_afiliados_activo_alianza", "CREATE INDEX IF NOT EXISTS ix_afiliados_activo_alianza ON afiliados (activo, alianza)"),
+        ("ix_seguimientos_afiliado_id", "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_id ON seguimientos (afiliado_id)"),
+        ("ix_seguimientos_usuario_id", "CREATE INDEX IF NOT EXISTS ix_seguimientos_usuario_id ON seguimientos (usuario_id)"),
+        ("ix_seguimientos_afiliado_resultado", "CREATE INDEX IF NOT EXISTS ix_seguimientos_afiliado_resultado ON seguimientos (afiliado_id, resultado_contacto)"),
+        ("ix_militantes_afiliado_id", "CREATE INDEX IF NOT EXISTS ix_militantes_afiliado_id ON militantes (afiliado_id)"),
+        ("ix_militantes_basica_id", "CREATE INDEX IF NOT EXISTS ix_militantes_basica_id ON militantes (basica_id)"),
+    ]
+    indices_faltantes = [
+        sql_idx
+        for nombre_idx, sql_idx in indices_definidos
+        if nombre_idx not in indices_existentes
+    ]
+
+    if not columnas_faltantes and not indices_faltantes:
+        return
+
     with engine.begin() as conn:
-        for nombre_col, tipo_sql in nuevas_columnas:
-            if nombre_col not in columnas_existentes:
-                conn.execute(text(f"ALTER TABLE afiliados ADD COLUMN {nombre_col} {tipo_sql}"))
-        for sql_idx in indices_sql:
+        for nombre_col, tipo_sql in columnas_faltantes:
+            conn.execute(text(f"ALTER TABLE afiliados ADD COLUMN {nombre_col} {tipo_sql}"))
+        for sql_idx in indices_faltantes:
             conn.execute(text(sql_idx))

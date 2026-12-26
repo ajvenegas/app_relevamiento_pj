@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import jwt
 from config import settings
 from typing import Optional, List
@@ -20,8 +21,6 @@ import time
 import models
 from database import engine, SessionLocal
 
-models.Base.metadata.create_all(bind=engine)
-models.asegurar_columnas_afiliados(engine)
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 STATS_CACHE_TTL_SECONDS = 300
@@ -162,14 +161,28 @@ class MarcarMilitanteRequest(BaseModel):
     mail: Optional[str] = None
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    models.Base.metadata.create_all(bind=engine)
+    models.asegurar_columnas_afiliados(engine)
+    yield
+    engine.dispose()
+
+
 # En producción deshabilitamos la documentación interactiva (/docs y /redoc) por seguridad;
 # en local y staging queda habilitada para pruebas.
 app = FastAPI(
+    lifespan=lifespan,
     docs_url=None if settings.is_production else "/docs",
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.get("/health", include_in_schema=False)
+def health_check():
+    return {"status": "ok"}
 
 
 # ==================================== HELPERS ====================================
@@ -2074,3 +2087,15 @@ async def no_cache_static_assets(request: Request, call_next):
 
 app.mount("/css", StaticFiles(directory="static/css"), name="css")
 app.mount("/js", StaticFiles(directory="static/js"), name="js")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=settings.port,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )

@@ -1,0 +1,28 @@
+# Nunca subir variables de entorno ni secretos a Cloud Build
+.env
+.env.*
+
+# Control de versiones, entornos virtuales y caché
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+*.pyo
+
+# Datos locales, credenciales, imágenes temporales y planillas
+data/
+scripts/
+padrones/
+seguimientos/
+img_tmp/
+*.xlsx
+todo
+
+# Archivos solo para despliegue local / VPS con Docker Compose y Caddy
+docker-compose.yml
+docker-compose.local.yml
+Caddyfile
+package.json
+package-lock.json
+README.md

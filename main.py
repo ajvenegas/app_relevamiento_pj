@@ -205,8 +205,12 @@ def crear_token_de_acceso(data: dict, expires_delta: Optional[timedelta] = None)
     return encoded_jwt
 
 
+# Firebase Hosting solo reenvía a Cloud Run la cookie llamada "__session"
+SESSION_COOKIE_NAME = "__session"
+
+
 def obtener_usuario(request: Request):
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No estás logueado")
     try:
@@ -1154,7 +1158,7 @@ def calcular_ranking_afines(
 
 # ==================================== ENDPOINTS ====================================
 
-headers = {"Cache-control": "no-cache"}
+headers = {"Cache-Control": "private, no-cache, no-store"}
 acceso_admin = VerificadorDeRoles(["admin"])
 acceso_comuna = VerificadorDeRoles(["comuna"])
 acceso_admin_y_comuna = VerificadorDeRoles(["admin", "comuna"])
@@ -1162,7 +1166,7 @@ acceso_todos = VerificadorDeRoles(["admin", "comuna", "basica"])
 
 @app.get("/")
 async def index_get(request: Request):
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         return RedirectResponse(url="/login")
 
@@ -1186,7 +1190,7 @@ async def index_get(request: Request):
 @app.get("/login")
 async def login_get(request: Request):
     
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         return FileResponse("static/login.html", headers=headers)
     else:
@@ -1215,7 +1219,7 @@ async def login_post(credenciales: LoginRequest, response: Response, db: Session
     
     token = crear_token_de_acceso(data={"sub": user_db.usuario, "rol": "coordinador", "permiso_comuna": user_db.permiso_comuna, "es_basica": user_db.es_basica, "nombre": nombre_basica})
     response.set_cookie(
-        key="access_token",
+        key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
         max_age=3600,
@@ -1229,7 +1233,7 @@ async def login_post(credenciales: LoginRequest, response: Response, db: Session
 @app.post("/logout")
 async def logout_post(response: Response):
     response.delete_cookie(
-        key="access_token",
+        key=SESSION_COOKIE_NAME,
         httponly=True,
         secure=settings.use_secure_cookie,
         samesite="lax"

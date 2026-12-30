@@ -96,7 +96,7 @@ function abrirModalMilitante() {
     }
     
     document.getElementById('milTelefono').value = a.telefono || '';
-    document.getElementById('milTelefonoAlt').value = a.telefono_alt || '';
+    document.getElementById('milTelefonoAlt').value = a.telefono_alternativo || a.telefono_alt || '';
     document.getElementById('milMail').value = a.mail || '';
     
     document.getElementById('milSaveError').style.display = 'none';

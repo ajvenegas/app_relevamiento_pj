@@ -192,7 +192,7 @@ def crear_token_de_acceso(data: dict, expires_delta: Optional[timedelta] = None)
     now = datetime.now(timezone.utc)
 
     if expires_delta:
-        expire = now + timedelta
+        expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=settings.access_token_expire_minutes)
 
@@ -271,26 +271,35 @@ def obtener_usuario_de_basica(basica: models.Basica, db: Session) -> Optional[mo
     return None
 
 
-def obtener_circuitos_basica(user_basica: Optional[models.User], permiso_comuna: int, db: Session) -> List[int]:
-    if user_basica and user_basica.permiso_circuitos:
-        circs = [int(c.circuito) for c in user_basica.permiso_circuitos if str(c.circuito).isdigit()]
-        if circs:
-            return circs
-    if user_basica:
-        circs_seg = [
-            int(r[0]) for r in db.query(distinct(models.Afiliado.circuito))
-            .join(models.Seguimiento, models.Afiliado.id == models.Seguimiento.afiliado_id)
-            .filter(
-                models.Seguimiento.usuario_id == user_basica.id,
-                models.Afiliado.comuna == permiso_comuna,
-                models.Afiliado.circuito.isnot(None),
-                models.Afiliado.activo == True
-            ).all()
-            if r[0] is not None and str(r[0]).isdigit()
-        ]
-        if circs_seg:
-            return sorted(circs_seg)
-    return [-1]
+def obtener_basica_de_usuario(user_db: Optional[models.User], db: Session) -> Optional[models.Basica]:
+    if not user_db or not user_db.usuario:
+        return None
+    uname = user_db.usuario.strip()
+    basica = db.query(models.Basica).filter(models.Basica.nombre_de_usuario == uname).first()
+    if basica:
+        return basica
+    uname_norm = _quitar_acentos(uname).lower()
+    candidatas = db.query(models.Basica).filter(models.Basica.comuna == user_db.permiso_comuna).all()
+    for b in candidatas:
+        if _quitar_acentos((b.nombre_de_usuario or "").strip()).lower() == uname_norm:
+            return b
+    return None
+
+
+def obtener_circuitos_basica(user_basica: Optional[models.User]) -> List[int]:
+    """
+    Devuelve la lista ordenada de circuitos asignados explícitamente a una básica.
+    Si no tiene circuitos asignados, devuelve [] (sin restricción de circuito -> ve el
+    mismo padrón completo de su comuna que el usuario comunal).
+    """
+    if not user_basica or not user_basica.permiso_circuitos:
+        return []
+    circs = {
+        int(str(c.circuito).strip())
+        for c in user_basica.permiso_circuitos
+        if c.circuito is not None and str(c.circuito).strip().isdigit()
+    }
+    return sorted(circs)
 
 
 def calcular_grafico_circuitos(
@@ -1212,10 +1221,8 @@ async def login_post(credenciales: LoginRequest, response: Response, db: Session
 
     nombre_basica = None
     if user_db.es_basica:
-        # Query que trae solo la columna 'nombre' donde coincida el nombre de usuario
-        nombre_basica = db.query(models.Basica.nombre)\
-            .filter(models.Basica.nombre_de_usuario == user_db.usuario)\
-            .scalar()
+        basica_db = obtener_basica_de_usuario(user_db, db)
+        nombre_basica = basica_db.nombre.strip() if basica_db and basica_db.nombre else None
     
     token = crear_token_de_acceso(data={"sub": user_db.usuario, "rol": "coordinador", "permiso_comuna": user_db.permiso_comuna, "es_basica": user_db.es_basica, "nombre": nombre_basica})
     response.set_cookie(
@@ -1262,7 +1269,7 @@ def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener
 
     lista_circuitos = []
     if usuario_db.permiso_comuna != 0 and usuario_db.es_basica:
-        lista_circuitos = [int(c.circuito) for c in usuario_db.permiso_circuitos if str(c.circuito).isdigit()]
+        lista_circuitos = obtener_circuitos_basica(usuario_db)
 
     # 1. Traer seguimientos como tuplas (mucho más rápido que hidratar objetos ORM)
     q_seg = db.query(
@@ -1348,6 +1355,8 @@ def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener
         q_af = q_af.filter(models.Afiliado.comuna == int(usuario_db.permiso_comuna))
         if usuario_db.es_basica and len(lista_circuitos) > 0:
             q_af = q_af.filter(models.Afiliado.circuito.in_(lista_circuitos))
+
+    q_af = q_af.order_by(models.Afiliado.id.asc())
 
     resultado = [
         {
@@ -1499,11 +1508,11 @@ def kpis_get(
                 basica_filtro_id = basica.id
                 user_basica = obtener_usuario_de_basica(basica, db)
                 usuario_filtro_id = user_basica.id if user_basica else -1
-                lista_circuitos = obtener_circuitos_basica(user_basica, permiso_comuna, db)
+                lista_circuitos = obtener_circuitos_basica(user_basica)
     elif permiso_comuna > 0 and es_basica:
         usuario_db = db.query(models.User).filter(models.User.usuario == usuario.get("sub")).first()
         usuario_filtro_id = usuario_db.id if usuario_db else -1
-        lista_circuitos = obtener_circuitos_basica(usuario_db, permiso_comuna, db)
+        lista_circuitos = obtener_circuitos_basica(usuario_db)
 
     query_base = db.query(models.Afiliado).filter(models.Afiliado.activo == True)
     if effective_comuna != 0:
@@ -1584,7 +1593,7 @@ def estadisticas_basica_get(db: Session = Depends(get_db), usuario: dict = Depen
     usuario_filtro_id = None
     if usuario_db and usuario_db.es_basica:
         usuario_filtro_id = usuario_db.id
-        lista_circuitos = obtener_circuitos_basica(usuario_db, permiso_comuna, db)
+        lista_circuitos = obtener_circuitos_basica(usuario_db)
 
     grafico_edades = calcular_grafico_edades(permiso_comuna, db, lista_circuitos)
     grafico_circuitos = calcular_grafico_circuitos(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
@@ -1626,7 +1635,7 @@ def estadisticas_comuna_get(
             basica_filtro_id = basica.id
             user_basica = obtener_usuario_de_basica(basica, db)
             usuario_filtro_id = user_basica.id if user_basica else -1
-            lista_circuitos = obtener_circuitos_basica(user_basica, permiso_comuna, db)
+            lista_circuitos = obtener_circuitos_basica(user_basica)
 
     # 1. Gráfico de distribución por circuito
     grafico_circuitos = calcular_grafico_circuitos(permiso_comuna, db, lista_circuitos, usuario_filtro_id)
@@ -1747,25 +1756,78 @@ def basicas_circuitos_get(db: Session = Depends(get_db), usuario: dict = Depends
 
     basicas_db = query_basicas.order_by(models.Basica.comuna, models.Basica.nombre).all()
 
+    # Circuitos válidos existentes por comuna en el padrón
+    q_circs_comuna = db.query(models.Afiliado.comuna, models.Afiliado.circuito).filter(
+        models.Afiliado.comuna.isnot(None),
+        models.Afiliado.circuito.isnot(None),
+    )
+    if permiso_comuna != 0 and not es_basica:
+        q_circs_comuna = q_circs_comuna.filter(models.Afiliado.comuna == permiso_comuna)
+    circuitos_por_comuna = {}
+    for com_val, circ_val in q_circs_comuna.distinct().all():
+        circuitos_por_comuna.setdefault(int(com_val), []).append(int(circ_val))
+    for com_val in circuitos_por_comuna:
+        circuitos_por_comuna[com_val].sort()
+
     resultado = []
     for basica in basicas_db:
         user = obtener_usuario_de_basica(basica, db)
         if not user or not user.es_basica:
             continue
-        circuitos = [c.circuito for c in user.permiso_circuitos]
+        circuitos = obtener_circuitos_basica(user)
         resultado.append({
             "basica_id": basica.id,
             "nombre": basica.nombre.strip(),
             "barrio": basica.barrio,
             "comuna": basica.comuna,
             "usuario_id": user.id,
-            "circuitos": circuitos
+            "circuitos": circuitos,
+            "circuitos_disponibles": circuitos_por_comuna.get(int(basica.comuna), []),
         })
     return resultado
 
 
 @app.post("/basicas_circuitos")
 def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db), usuario: dict = Depends(acceso_admin_y_comuna)):
+    permiso_comuna = int(usuario.get("permiso_comuna", -1))
+
+    user_basica = db.query(models.User).filter(
+        models.User.id == data.usuario_id,
+        models.User.es_basica == True
+    ).first()
+    if not user_basica:
+        raise HTTPException(status_code=404, detail="Usuario de básica no encontrado.")
+
+    if permiso_comuna != 0 and int(user_basica.permiso_comuna) != permiso_comuna:
+        raise HTTPException(status_code=403, detail="No tenés permiso para modificar circuitos de otra comuna.")
+
+    circuitos_limpios = []
+    vistos = set()
+    for c in data.circuitos:
+        c_str = str(c).strip()
+        if not c_str:
+            continue
+        if not c_str.isdigit():
+            raise HTTPException(status_code=400, detail=f"Circuito inválido: {c!r}")
+        c_int = int(c_str)
+        if c_int not in vistos:
+            vistos.add(c_int)
+            circuitos_limpios.append(c_int)
+
+    if circuitos_limpios:
+        circuitos_validos = {
+            int(r[0]) for r in db.query(distinct(models.Afiliado.circuito)).filter(
+                models.Afiliado.comuna == int(user_basica.permiso_comuna),
+                models.Afiliado.circuito.isnot(None),
+            ).all()
+        }
+        invalidos = [c for c in circuitos_limpios if c not in circuitos_validos]
+        if invalidos:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Los siguientes circuitos no pertenecen a la Comuna {user_basica.permiso_comuna}: {', '.join(map(str, invalidos))}"
+            )
+
     # 1. Borrar asignaciones anteriores
     db.query(models.CircuitoPermitido).filter(
         models.CircuitoPermitido.usuario_id == data.usuario_id
@@ -1774,7 +1836,7 @@ def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db), 
     # 2. Insertar las nuevas
     nuevos_circuitos = [
         models.CircuitoPermitido(usuario_id=data.usuario_id, circuito=c) 
-        for c in data.circuitos
+        for c in sorted(circuitos_limpios)
     ]
     
     if nuevos_circuitos:
@@ -1785,17 +1847,25 @@ def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db), 
     return {"status": "ok", "message": "Circuitos actualizados"}
 
 @app.get("/consulta")
-def consulta_get(dni: int, db: Session = Depends(get_db)):
+def consulta_get(dni: str, db: Session = Depends(get_db)):
+    dni_limpio = "".join(ch for ch in str(dni).strip() if ch.isdigit()).lstrip("0")
+    if not dni_limpio:
+        raise HTTPException(status_code=400, detail="DNI inválido.")
+
     resultado = db.query(models.Militante, models.Afiliado, models.Basica)\
         .join(models.Afiliado, models.Militante.afiliado_id == models.Afiliado.id)\
         .join(models.Basica, models.Militante.basica_id == models.Basica.id)\
-        .filter(models.Afiliado.dni == dni)\
+        .filter(models.Afiliado.dni == dni_limpio)\
+        .order_by(models.Afiliado.activo.desc())\
         .first()
 
     # Si no hay resultado en el JOIN, puede que sea afiliado pero no militante
     if not resultado:
         
-        afiliado_solo = db.query(models.Afiliado).filter(models.Afiliado.dni == dni).first()
+        afiliado_solo = db.query(models.Afiliado)\
+            .filter(models.Afiliado.dni == dni_limpio)\
+            .order_by(models.Afiliado.activo.desc())\
+            .first()
         if not afiliado_solo:
             raise HTTPException(status_code=404, detail="Persona no encontrada en el padrón de afiliados.")
         return {"es_militante": False, "afiliado": afiliado_solo}
@@ -1837,7 +1907,7 @@ def consulta_post(request: MarcarMilitanteRequest, db: Session = Depends(get_db)
     if request.telefono is not None:
         afiliado.telefono = request.telefono
     if request.telefono_alt is not None:
-        afiliado.telefono_alt = request.telefono_alt
+        afiliado.telefono_alternativo = request.telefono_alt
     if request.mail is not None:
         afiliado.mail = request.mail
 
@@ -1899,11 +1969,11 @@ async def exportar_xlsx_post(
         cons_db = cons_db.filter(models.Afiliado.comuna == int(usuario_db.permiso_comuna))
 
         if usuario_db.es_basica:
-            lista_circuitos = [int(c.circuito) for c in usuario_db.permiso_circuitos if str(c.circuito).isdigit()]
+            lista_circuitos = obtener_circuitos_basica(usuario_db)
             if len(lista_circuitos) > 0:
                 cons_db = cons_db.filter(models.Afiliado.circuito.in_(lista_circuitos))
 
-    afiliados_db = cons_db.all()
+    afiliados_db = cons_db.order_by(models.Afiliado.id.asc()).all()
 
     # Columnas obligatorias (siempre presentes, excepto ID que ahora es opcional)
     mandatory_cols = ["dni", "apellido", "nombre", "comuna", "barrio", "domicilio", "piso_dpto"]
@@ -2083,10 +2153,24 @@ async def exportar_xlsx_post(
 @app.middleware("http")
 async def no_cache_static_assets(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/js/") or request.url.path.startswith("/css/"):
+    path = request.url.path
+    if path.startswith("/js/") or path.startswith("/css/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+    elif path in (
+        "/afiliados",
+        "/me",
+        "/kpis",
+        "/estadisticas_basica",
+        "/estadisticas_comuna",
+        "/estadisticas_admin",
+        "/basicas_circuitos",
+        "/consulta",
+    ):
+        response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Vary"] = "Cookie"
     return response
 
 app.mount("/css", StaticFiles(directory="static/css"), name="css")

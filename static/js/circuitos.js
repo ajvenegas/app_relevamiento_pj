@@ -1,8 +1,9 @@
 let basicasGlobal = [];
+let circuitosDisponiblesActual = [];
 
 async function renderAsignarCircuito() {
     try {
-        const res = await fetch('/basicas_circuitos');
+        const res = await fetch('/basicas_circuitos', { cache: 'no-store' });
         basicasGlobal = await res.json();
         
         let html = '';
@@ -49,6 +50,9 @@ function abrirModalAsignacion(usuarioId) {
     container.innerHTML = ''; 
     
     const circuitosActuales = basica.circuitos || [];
+    circuitosDisponiblesActual = Array.isArray(basica.circuitos_disponibles) && basica.circuitos_disponibles.length > 0
+        ? basica.circuitos_disponibles
+        : Array.from({ length: 167 }, (_, idx) => idx + 1);
     
     // 1. Cargar los que ya tiene asignados
     circuitosActuales.forEach(circuito => {
@@ -73,12 +77,16 @@ function agregarDropdown(valorPredeterminado){
     selectHtml += `<option value="">-- Seleccionar Circuito --</option>`;
     
     const valorSeguro = String(valorPredeterminado);
-    for(let i = 1; i <= 167; i++) {
-        const circuitoStr = i.toString();
-        // Ahora la comparación exacta (===) funcionará siempre
+    const opciones = [...circuitosDisponiblesActual];
+    if (valorSeguro && !opciones.some(c => String(c) === valorSeguro)) {
+        opciones.push(valorSeguro);
+    }
+    opciones.forEach(c => {
+        const circuitoStr = String(c);
         const selected = (circuitoStr === valorSeguro) ? 'selected' : '';
         selectHtml += `<option value="${circuitoStr}" ${selected}>Circuito ${circuitoStr}</option>`;
-    }    selectHtml += `</select>`;
+    });
+    selectHtml += `</select>`;
     
     const btnEliminar = `<button class="btn-icon" onclick="eliminarDropdown(this)" style="color: #ef4444; background: none; border: none; font-size: 1.4rem; cursor: pointer; padding: 0 5px;" title="Quitar circuito">×</button>`;
     
@@ -159,26 +167,18 @@ async function guardarAsignacion() {
         
         if (response.ok) {
             // 4. Refrescar la tabla en el fondo
-            // (Asegurate de que esta función esté disponible globalmente como window.renderAsignarCircuito)
             if (typeof renderAsignarCircuito === 'function') {
                 await renderAsignarCircuito(); 
             }
-
-            // 6. Cerrar el modal después de 1 segundo para que el usuario llegue a leer el mensaje
-            setTimeout(() => {
-                cerrarModal();
-                // Restauramos el color original del cartel de error por si lo abren de nuevo
-                errorDiv.style.display = 'none';
-                errorDiv.style.color = '#dc2626'; 
-            }, 1000);
-            
+            errorDiv.style.display = 'none';
             cerrarModalAsignacion();
         } else {
-            throw new Error("El servidor devolvió error");
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.detail || "El servidor devolvió error");
         }
     } catch (error) {
         console.error("Error guardando:", error);
-        errorDiv.textContent = '❌ Hubo un error de conexión. Intentá de nuevo.';
+        errorDiv.textContent = '❌ ' + (error.message || 'Hubo un error de conexión. Intentá de nuevo.');
         errorDiv.style.color = '#dc2626'; // Rojo
         errorDiv.style.display = 'block';
     } finally {

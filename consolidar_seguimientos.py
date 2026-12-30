@@ -903,8 +903,8 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
         "59 - C": ("cfk", "UB CFK"),
         "58-M": ("tita_merello", "UB Tita Merello"),
         "59 - M": ("tita_merello", "UB Tita Merello"),
-        "60 - D": ("casa_cultural_los_dandys_de_boedo", "Los Dandys de Boedo"),
-        "62 - D": ("casa_cultural_los_dandys_de_boedo", "Los Dandys de Boedo"),
+        "60 - D": ("los_dandys_de_boedo", "Los Dandys de Boedo"),
+        "62 - D": ("los_dandys_de_boedo", "Los Dandys de Boedo"),
         "61 - Le": ("leales_de_corazon", "UB Leales de Corazón"),
         "67 - Le": ("leales_de_corazon", "UB Leales de Corazón"),
         "64 - L": ("centro_cultural_limonero", "CC Limonero"),
@@ -917,7 +917,7 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
     def ub_por_circuito_c5(circ):
         c_int = int(circ) if circ else 0
         if c_int in (60, 62):
-            return "casa_cultural_los_dandys_de_boedo", "Los Dandys de Boedo"
+            return "los_dandys_de_boedo", "Los Dandys de Boedo"
         if c_int in (61, 67):
             return "leales_de_corazon", "UB Leales de Corazón"
         if c_int == 66:
@@ -1110,7 +1110,7 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
             dt = parsear_fecha_segura(row[11], datetime(2026, 7, 13))
             qc = limpiar_str(row[13]) or "Los Dandys de Boedo"
             registros.append(estandarizar_seguimiento(
-                af, "casa_cultural_los_dandys_de_boedo", uid("casa_cultural_los_dandys_de_boedo"),
+                af, "los_dandys_de_boedo", uid("los_dandys_de_boedo"),
                 dt, 3.0, quien_cargo_raw=qc, resultado_directo=limpiar_str(row[12]),
                 carnet_quiere_raw=row[10], org_raw=row[9], tel_raw=row[8], obs_extra_raw=row[14],
             ))
@@ -1149,7 +1149,7 @@ def procesar_todos_los_excels(db, buscador: BuscadorPadron, usuarios_map: dict):
         qc_raw = limpiar_str(row[17])
         qc_n = norm_ascii(qc_raw)
         if "DANDYS" in qc_n:
-            uname, qc = "casa_cultural_los_dandys_de_boedo", qc_raw or "Los Dandys de Boedo"
+            uname, qc = "los_dandys_de_boedo", qc_raw or "Los Dandys de Boedo"
         elif "LEALES" in qc_n:
             uname, qc = "leales_de_corazon", qc_raw or "UB Leales de Corazón"
         elif "CFK" in qc_n:

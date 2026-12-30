@@ -128,10 +128,10 @@ function filterPadron() {
     filteredPadron = PADRON.filter(a => {
     if (search) {
         const fullName = (a.apellido + ' ' + a.nombre).toLowerCase();
-        if (!fullName.includes(search) && !a.dni.includes(search)) return false;
+        if (!fullName.includes(search) && !String(a.dni || '').includes(search)) return false;
     }
     if (barrio && a.barrio !== barrio) return false;
-    if (circuito && a.circuito !== circuito) return false;
+    if (circuito && String(a.circuito) !== String(circuito)) return false;
     if (organizacion) {
         const aOrg = a.organizacion || a.Organizacion || '';
         if (aOrg !== organizacion) return false;

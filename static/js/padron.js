@@ -216,6 +216,11 @@ const tipoBadge = {
                 ? `<span class="badge ${tipoBadge[resContacto] || 'badge-gray'}">${tipoShort[resContacto] || resContacto}</span>` 
                 : '<span class="badge badge-gray">Sin contacto</span>';
             const badgesAfiliacion = [];
+            if (a.basicaMilitante && a.basicaMilitante.nombre) {
+                const basNombre = a.basicaMilitante.nombre.trim();
+                const basShort = basNombre.length > 18 ? basNombre.slice(0, 16) + '…' : basNombre;
+                badgesAfiliacion.push(`<span class="badge badge-green" title="Militante en ${basNombre} (Comuna ${a.basicaMilitante.comuna})">⭐ ${basShort}</span>`);
+            }
             if (a.organizacion && a.organizacion !== '—') {
                 const orgShort = a.organizacion.length > 18 ? a.organizacion.slice(0, 16) + '…' : a.organizacion;
                 badgesAfiliacion.push(`<span class="badge badge-purple" title="${a.organizacion}">${orgShort}</span>`);
@@ -316,6 +321,7 @@ function openModal(id){
     const histRev = [...hist].reverse();
 
     const segTel = histRev.find(s => s.telefono && s.telefono.trim());
+    const segTelAlt = histRev.find(s => s.telefono_alt && s.telefono_alt.trim());
     const segMail = histRev.find(s => s.mail && s.mail.trim());
     const segOrg = histRev.find(s => s.organizacion && s.organizacion.trim());
     const segVinculo = histRev.find(s => s.vinculo && s.vinculo.trim());
@@ -325,6 +331,10 @@ function openModal(id){
     const telEfectivo = segTel
         ? `<span style="color:var(--primary-color); font-weight:600;">${segTel.telefono} 🔄</span>`
         : (a.telefono || '—');
+
+    const telAltEfectivo = segTelAlt
+        ? `<span style="color:var(--primary-color); font-weight:600;">${segTelAlt.telefono_alt} 🔄</span>`
+        : (a.telalt || '—');
 
     const orgEfectivaHTML = segOrg
         ? `<span style="color:var(--primary-color); font-weight:600;" title="Actualizado por seguimiento${a.organizacionPadron ? ' (Padrón: ' + a.organizacionPadron + ')' : ''}">${segOrg.organizacion} 🔄</span>`
@@ -368,11 +378,21 @@ function openModal(id){
     
     // Inyectamos los datos dinámicos
     document.getElementById('mTelefono').innerHTML = telEfectivo;
+    const mTelAltEl = document.getElementById('mTelAlt');
+    if (mTelAltEl) mTelAltEl.innerHTML = telAltEfectivo;
     document.getElementById('mOrgPadron').innerHTML = orgEfectivaHTML;
     document.getElementById('mVinculoPadron').textContent = vinculoEfectivo;
     document.getElementById('mGremioPadron').innerHTML = gremioEfectivoHTML;
     const mGrupoEl = document.getElementById('mGrupoPadron');
     if (mGrupoEl) mGrupoEl.textContent = a.grupo || '—';
+    const mBasicaEl = document.getElementById('mBasicaMilitante');
+    if (mBasicaEl) {
+        if (a.basicaMilitante && a.basicaMilitante.nombre) {
+            mBasicaEl.innerHTML = `<span class="badge badge-green">⭐ ${a.basicaMilitante.nombre} (Comuna ${a.basicaMilitante.comuna})</span>`;
+        } else {
+            mBasicaEl.textContent = '—';
+        }
+    }
 
     // 2. Llenar el Historial agregando Gremio y Vínculo
     if (hist.length === 0) {

@@ -154,6 +154,7 @@ class AsignacionCircuitos(BaseModel):
 
 class MarcarMilitanteRequest(BaseModel):
     dni: str
+    basica_id: Optional[int] = None
     basica_nombre: str
     basica_comuna: int
     telefono: Optional[str] = None
@@ -1324,6 +1325,21 @@ def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener
             "observaciones": s[17],
         })
 
+    # 1b. Traer militantes con su básica asignada
+    militante_por_afiliado = {}
+    q_mil = db.query(
+        models.Militante.afiliado_id,
+        models.Basica.id,
+        models.Basica.nombre,
+        models.Basica.comuna,
+    ).join(models.Basica, models.Militante.basica_id == models.Basica.id)
+    for af_id, basica_id, basica_nombre, basica_comuna in q_mil.all():
+        militante_por_afiliado[af_id] = {
+            "id": basica_id,
+            "nombre": basica_nombre,
+            "comuna": basica_comuna,
+        }
+
     # 2. Traer afiliados como tuplas
     q_af = db.query(
         models.Afiliado.id,
@@ -1384,6 +1400,7 @@ def afiliados_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener
             "referencia_gremial": r[21],
             "grupo": r[22],
             "alianza": r[23],
+            "basica_militante": militante_por_afiliado.get(r[0]),
             "seguimientos": segs_por_afiliado.get(r[0], []),
         }
         for r in q_af.all()
@@ -1846,6 +1863,23 @@ def asignar_circuitos(data: AsignacionCircuitos, db: Session = Depends(get_db), 
     invalidar_cache_estadisticas()
     return {"status": "ok", "message": "Circuitos actualizados"}
 
+@app.get("/basicas")
+def basicas_list_get(db: Session = Depends(get_db), usuario: dict = Depends(obtener_usuario)):
+    if not usuario:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No autorizado")
+
+    basicas_db = db.query(models.Basica).order_by(models.Basica.nombre.asc(), models.Basica.comuna.asc()).all()
+    return [
+        {
+            "id": b.id,
+            "nombre": b.nombre,
+            "comuna": b.comuna,
+            "barrio": b.barrio,
+        }
+        for b in basicas_db
+    ]
+
+
 @app.get("/consulta")
 def consulta_get(dni: str, db: Session = Depends(get_db)):
     dni_limpio = "".join(ch for ch in str(dni).strip() if ch.isdigit()).lstrip("0")
@@ -1888,18 +1922,37 @@ def consulta_get(dni: str, db: Session = Depends(get_db)):
 
 @app.post("/consulta")
 def consulta_post(request: MarcarMilitanteRequest, db: Session = Depends(get_db)):
-    
-    # 1. Buscar afiliado
-    afiliado = db.query(models.Afiliado).filter(models.Afiliado.dni == request.dni).first()
+    dni_limpio = "".join(ch for ch in str(request.dni).strip() if ch.isdigit()).lstrip("0")
+    if not dni_limpio:
+        raise HTTPException(status_code=400, detail="DNI inválido.")
+
+    # 1. Buscar afiliado (priorizando activo, igual que GET /consulta)
+    afiliado = (
+        db.query(models.Afiliado)
+        .filter(models.Afiliado.dni == dni_limpio)
+        .order_by(models.Afiliado.activo.desc())
+        .first()
+    )
     if not afiliado:
         raise HTTPException(status_code=404, detail="Afiliado no encontrado en el padrón.")
-        
-    # 2. Buscar la básica por su nombre y comuna
-    basica = db.query(models.Basica).filter(
-        models.Basica.nombre == request.basica_nombre,
-        models.Basica.comuna == request.basica_comuna
-    ).first()
-    
+
+    # 2. Buscar la básica por ID si vino seleccionada del buscador, o por nombre y comuna
+    basica = None
+    if request.basica_id is not None:
+        basica = db.query(models.Basica).filter(models.Basica.id == request.basica_id).first()
+    if not basica:
+        nombre_buscado = request.basica_nombre.strip()
+        basica = db.query(models.Basica).filter(
+            func.trim(models.Basica.nombre) == nombre_buscado,
+            models.Basica.comuna == request.basica_comuna
+        ).first()
+    if not basica:
+        nombre_buscado = request.basica_nombre.strip()
+        basica = db.query(models.Basica).filter(
+            func.lower(func.trim(models.Basica.nombre)) == nombre_buscado.lower(),
+            models.Basica.comuna == request.basica_comuna
+        ).first()
+
     if not basica:
         raise HTTPException(status_code=404, detail=f"No se encontró la básica '{request.basica_nombre}' en la Comuna {request.basica_comuna}.")
 
@@ -1913,7 +1966,7 @@ def consulta_post(request: MarcarMilitanteRequest, db: Session = Depends(get_db)
 
     # 4. Chequear si ya es militante
     militante = db.query(models.Militante).filter(models.Militante.afiliado_id == afiliado.id).first()
-    
+
     if militante:
         # Si ya era militante, simplemente lo mudamos a la nueva básica
         militante.basica_id = basica.id
@@ -1926,11 +1979,26 @@ def consulta_post(request: MarcarMilitanteRequest, db: Session = Depends(get_db)
         )
         db.add(nuevo_militante)
         mensaje = "Afiliado marcado como militante y datos actualizados con éxito."
-    
+
     try:
         db.commit()
         invalidar_cache_estadisticas()
-        return {"ok": True, "mensaje": mensaje}
+        return {
+            "ok": True,
+            "mensaje": mensaje,
+            "basica": {
+                "id": basica.id,
+                "nombre": basica.nombre,
+                "comuna": basica.comuna,
+            },
+            "afiliado": {
+                "id": afiliado.id,
+                "dni": afiliado.dni,
+                "telefono": afiliado.telefono,
+                "telefono_alternativo": afiliado.telefono_alternativo,
+                "mail": afiliado.mail,
+            },
+        }
     except Exception as e:
         db.rollback()
         print(f"❌ Error al guardar militante: {e}")

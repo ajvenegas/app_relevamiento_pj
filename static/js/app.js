@@ -194,6 +194,7 @@ async function cargarDatos() {
                 alianza:                 (afiliado.alianza || '').trim(),
                 organizacion:            segOrg || orgPadron || '',
                 referenciaGremial:       segGremio || gremioPadron || '',
+                basicaMilitante:         afiliado.basica_militante || null,
                 observaciones:  ultimoSeguimiento?.observaciones || '—',
                 quiereCarnet:   ultimoSeguimiento?.estado_carnet || ultimoSeguimiento?.quiere_carnet_actualizado || '—',
                 operador:       ultimoSeguimiento?.quien_cargo || ultimoSeguimiento?.operador || '—',
